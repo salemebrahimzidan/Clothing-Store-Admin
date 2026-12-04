@@ -1,4 +1,5 @@
-import { useEffect, useId, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { Check, ChevronDown, ChevronLeft, ChevronRight, type LucideIcon } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { statusLabel } from '../lib/format'
 
@@ -142,16 +143,58 @@ export const statusTones: Record<string, { pill: string; dot: string }> = {
   cancelled: { pill: 'bg-slate-50 text-muted ring-slate-500/20', dot: 'bg-slate-400' },
 }
 
+export function Switch({
+  checked,
+  onChange,
+  label,
+  disabled = false,
+}: {
+  checked: boolean
+  onChange: (next: boolean) => void
+  label: string
+  disabled?: boolean
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      onClick={(event) => {
+        event.stopPropagation()
+        onChange(!checked)
+      }}
+      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors disabled:opacity-50 ${
+        checked ? 'bg-accent' : 'bg-slate-300'
+      }`}
+    >
+      <span
+        className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-all ${checked ? 'start-[18px]' : 'start-0.5'}`}
+      />
+    </button>
+  )
+}
+
 export function ConfirmButton({
   label,
   title,
   body,
   onConfirm,
+  className = 'btn btn-danger',
+  confirmLabel = 'تأكيد الحذف',
+  confirmClassName = 'btn btn-danger',
+  children,
 }: {
   label: string
   title: string
   body: string
   onConfirm: () => Promise<void>
+  className?: string
+  confirmLabel?: string
+  confirmClassName?: string
+  children?: ReactNode
 }) {
   const titleId = useId()
   const [open, setOpen] = useState(false)
@@ -160,11 +203,20 @@ export function ConfirmButton({
 
   return (
     <>
-      <button type="button" className="btn btn-danger" onClick={() => setOpen(true)}>
-        {label}
+      <button
+        type="button"
+        className={className}
+        aria-label={label}
+        title={label}
+        onClick={(event) => {
+          event.stopPropagation()
+          setOpen(true)
+        }}
+      >
+        {children ?? label}
       </button>
       {open ? (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-slate-900/40 p-4 backdrop-blur-[2px]">
+        <div className="fixed inset-0 z-50 grid place-items-center bg-slate-900/40 p-4 backdrop-blur-[2px]" onClick={(event) => event.stopPropagation()}>
           <div className="panel w-full max-w-md p-6 shadow-[var(--shadow-pop)]" role="dialog" aria-modal="true" aria-labelledby={titleId}>
             <h2 id={titleId} className="text-lg font-semibold">{title}</h2>
             <p className="mt-2 text-sm text-muted">{body}</p>
@@ -175,7 +227,7 @@ export function ConfirmButton({
               </button>
               <button
                 type="button"
-                className="btn btn-danger"
+                className={confirmClassName}
                 disabled={busy}
                 onClick={() => {
                   setBusy(true)
@@ -186,12 +238,192 @@ export function ConfirmButton({
                     .finally(() => setBusy(false))
                 }}
               >
-                {busy ? 'جارٍ الحذف…' : 'تأكيد الحذف'}
+                {busy ? 'جارٍ التنفيذ…' : confirmLabel}
               </button>
             </div>
           </div>
         </div>
       ) : null}
     </>
+  )
+}
+
+// Page controls under a long list: range text plus previous / numbered / next
+// buttons. Pages are 1-based. In RTL, "previous" points right.
+export function Pagination({
+  page,
+  pageCount,
+  from,
+  to,
+  total,
+  noun,
+  onPage,
+}: {
+  page: number
+  pageCount: number
+  from: number
+  to: number
+  total: number
+  noun: string
+  onPage: (page: number) => void
+}) {
+  // Current page with up to two neighbours each side, plus first and last.
+  const numbers: (number | 'gap')[] = []
+  for (let n = 1; n <= pageCount; n++) {
+    if (n === 1 || n === pageCount || Math.abs(n - page) <= 2) numbers.push(n)
+    else if (numbers[numbers.length - 1] !== 'gap') numbers.push('gap')
+  }
+  const button = 'grid h-8 min-w-8 place-items-center rounded-lg px-2 text-[13px] tabular transition'
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3">
+      <p className="text-xs text-muted">
+        عرض <span className="font-semibold text-ink tabular">{from}–{to}</span> من <span className="tabular">{total}</span> {noun}
+      </p>
+      {pageCount > 1 ? (
+        <nav className="flex items-center gap-1" aria-label="الصفحات">
+          <button type="button" disabled={page <= 1} onClick={() => onPage(page - 1)} className={`${button} border border-line text-muted hover:bg-slate-50 hover:text-ink disabled:pointer-events-none disabled:opacity-40`} aria-label="الصفحة السابقة">
+            <ChevronRight size={15} />
+          </button>
+          {numbers.map((n, index) =>
+            n === 'gap' ? (
+              <span key={`gap-${index}`} className="px-1 text-subtle">…</span>
+            ) : (
+              <button
+                key={n}
+                type="button"
+                onClick={() => onPage(n)}
+                aria-current={n === page ? 'page' : undefined}
+                className={`${button} ${n === page ? 'bg-accent font-semibold text-white shadow-sm' : 'text-ink-2 hover:bg-slate-100'}`}
+              >
+                {n}
+              </button>
+            ),
+          )}
+          <button type="button" disabled={page >= pageCount} onClick={() => onPage(page + 1)} className={`${button} border border-line text-muted hover:bg-slate-50 hover:text-ink disabled:pointer-events-none disabled:opacity-40`} aria-label="الصفحة التالية">
+            <ChevronLeft size={15} />
+          </button>
+        </nav>
+      ) : null}
+    </div>
+  )
+}
+
+export type DropdownOption = { value: string; label: string }
+
+// A styled select for toolbars: a button showing the current choice and a
+// menu with a check on the selected option. Keyboard: arrows, Enter, Escape.
+export function Dropdown({
+  value,
+  options,
+  onChange,
+  label,
+  icon: Icon,
+  className = '',
+}: {
+  value: string
+  options: DropdownOption[]
+  onChange: (value: string) => void
+  label: string
+  icon?: LucideIcon
+  className?: string
+}) {
+  const [open, setOpen] = useState(false)
+  const [active, setActive] = useState(0)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const listId = useId()
+  const selected = options.find((option) => option.value === value) ?? options[0]
+
+  useEffect(() => {
+    if (!open) return
+    const onPointer = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false)
+    }
+    document.addEventListener('pointerdown', onPointer)
+    return () => document.removeEventListener('pointerdown', onPointer)
+  }, [open])
+
+  function show() {
+    setActive(Math.max(0, options.findIndex((option) => option.value === value)))
+    setOpen(true)
+  }
+
+  function choose(option: DropdownOption) {
+    onChange(option.value)
+    setOpen(false)
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
+    if (!open) {
+      if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(event.key)) {
+        event.preventDefault()
+        show()
+      }
+      return
+    }
+    if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      setActive((index) => (index + 1) % options.length)
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      setActive((index) => (index - 1 + options.length) % options.length)
+    } else if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault()
+      choose(options[active])
+    } else if (event.key === 'Escape' || event.key === 'Tab') {
+      setOpen(false)
+    }
+  }
+
+  return (
+    <div ref={rootRef} className={`relative ${className}`}>
+      <button
+        type="button"
+        onClick={() => (open ? setOpen(false) : show())}
+        onKeyDown={onKeyDown}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={listId}
+        aria-label={`${label}: ${selected?.label ?? ''}`}
+        aria-activedescendant={open ? `${listId}-${active}` : undefined}
+        className={`flex h-9 w-full items-center gap-2 rounded-lg border bg-white ps-3 pe-2.5 text-[13px] whitespace-nowrap transition ${
+          open ? 'border-accent ring-3 ring-accent/15' : 'border-line-strong hover:border-subtle'
+        }`}
+      >
+        {Icon ? <Icon size={15} className="shrink-0 text-subtle" /> : null}
+        <span className="text-muted">{label}:</span>
+        <span className="flex-1 truncate text-start font-medium text-ink">{selected?.label}</span>
+        <ChevronDown size={15} className={`shrink-0 text-subtle transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open ? (
+        <ul
+          id={listId}
+          role="listbox"
+          aria-label={label}
+          className="absolute end-0 top-full z-30 mt-1.5 min-w-full overflow-hidden rounded-xl border border-line bg-white p-1 shadow-lg shadow-slate-900/10"
+          style={{ animation: 'fade-in 0.12s both' }}
+        >
+          {options.map((option, index) => {
+            const isSelected = option.value === selected?.value
+            return (
+              <li
+                key={option.value}
+                id={`${listId}-${index}`}
+                role="option"
+                aria-selected={isSelected}
+                onMouseEnter={() => setActive(index)}
+                onClick={() => choose(option)}
+                className={`flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-[13px] whitespace-nowrap ${
+                  index === active ? 'bg-slate-100 text-ink' : 'text-ink-2'
+                } ${isSelected ? 'font-semibold text-accent' : ''}`}
+              >
+                <span className="flex-1">{option.label}</span>
+                <Check size={15} className={isSelected ? 'text-accent' : 'invisible'} />
+              </li>
+            )
+          })}
+        </ul>
+      ) : null}
+    </div>
   )
 }

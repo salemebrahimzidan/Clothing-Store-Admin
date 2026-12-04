@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Search } from 'lucide-react'
-import { Empty, ErrorNote, Page, Spinner, StatusPill } from '../components/ui'
+import { Search, ArrowUpDown, Filter } from 'lucide-react'
+import { Empty, ErrorNote, Page, Spinner, StatusPill, Dropdown } from '../components/ui'
 import { formatDate, money, orderStatuses, searchTerm, shortId, statusLabel, translateError, type Order, type OrderStatus } from '../lib/format'
 import { useDebouncedParam, writeParams } from '../lib/search'
 import { supabase } from '../lib/supabase'
@@ -73,15 +73,24 @@ export default function Orders() {
           <Search size={16} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted" />
           <input className="field ps-9" placeholder="ابحث بالاسم أو البريد أو الهاتف" value={query} onChange={(event) => setQuery(event.target.value)} />
         </label>
-        <select className="field" value={status} onChange={(event) => setFilter({ status: event.target.value })}>
-          <option value="all">كل الحالات</option>
-          {orderStatuses.map((item) => <option key={item} value={item}>{statusLabel(item)}</option>)}
-        </select>
-        <select className="field" value={sort} onChange={(event) => setFilter({ sort: event.target.value })}>
-          <option value="newest">الأحدث</option>
-          <option value="oldest">الأقدم</option>
-          <option value="total">الأعلى قيمة</option>
-        </select>
+        <Dropdown
+          label="الحالة"
+          icon={Filter}
+          value={status}
+          onChange={(next) => setFilter({ status: next })}
+          options={[{ value: 'all', label: 'كل الحالات' }, ...orderStatuses.map((item) => ({ value: item, label: statusLabel(item) }))]}
+        />
+        <Dropdown
+          label="الترتيب"
+          icon={ArrowUpDown}
+          value={sort}
+          onChange={(next) => setFilter({ sort: next })}
+          options={[
+            { value: 'newest', label: 'الأحدث' },
+            { value: 'oldest', label: 'الأقدم' },
+            { value: 'total', label: 'الأعلى قيمة' },
+          ]}
+        />
       </div>
       <div className="flex items-center justify-between text-sm text-muted">
         <p>{loading ? 'جارٍ التحميل…' : `${rows.length} طلب`}</p>

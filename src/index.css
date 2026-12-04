@@ -236,3 +236,10 @@ main a.font-medium:hover {
   scrollbar-color: #d1d5db transparent;
 }
 }
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}

@@ -1,12 +1,18 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Search } from 'lucide-react'
-import { Empty, ErrorNote, Field, Page, Spinner } from '../components/ui'
+import { Search, ArrowUpDown, Plus, X } from 'lucide-react'
+import { Empty, ErrorNote, Field, Page, Pagination, Spinner, Dropdown } from '../components/ui'
 import { asColors, categoryLabel, relatedProduct, searchTerm, translateError, type Product, type StockRow } from '../lib/format'
 import { useDebouncedParam, writeParams } from '../lib/search'
 import { supabase } from '../lib/supabase'
+import { clampPage, useFitPageSize } from '../lib/useFitPageSize'
 
 type ListedProduct = Pick<Product, 'id' | 'name' | 'category' | 'sizes' | 'colors'>
+
+// Quantities are whole pieces: keep digits only (Arabic digits become 0-9),
+// so "12.5", "-3" or "1e2" can't be typed at all.
+const wholeNumber = (value: string) =>
+  value.replace(/[٠-٩]/g, (digit) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit))).replace(/\D/g, '')
 
 export default function Inventory() {
   const [rows, setRows] = useState<StockRow[]>([])
@@ -18,13 +24,15 @@ export default function Inventory() {
   const [query, setQuery] = useDebouncedParam(params, setParams)
   const onlyLow = params.get('low') === '1'
   const sort = params.get('sort') === 'quantity-desc' || params.get('sort') === 'name' ? params.get('sort')! : 'quantity'
-  const filtered = params.size > 0
+  const filtered = [...params.keys()].some((key) => key !== 'page')
   const [tick, setTick] = useState(0)
   const [productId, setProductId] = useState('')
   const [size, setSize] = useState('')
   const [colorName, setColorName] = useState('')
   const [quantity, setQuantity] = useState('0')
   const [saving, setSaving] = useState(false)
+  // The add-stock form opens on demand so the list can use the whole screen.
+  const [addOpen, setAddOpen] = useState(false)
 
   useEffect(() => {
     if (!supabase) return
@@ -71,11 +79,24 @@ export default function Inventory() {
       return a.quantity - b.quantity
     })
 
+  // A page fills the screen; the rest go to the next page.
+  const listRef = useRef<HTMLDivElement>(null)
+  const pageSize = useFitPageSize(listRef, { enabled: !loading && visible.length > 0 })
+  const pageCount = Math.max(1, Math.ceil(visible.length / pageSize))
+  const page = clampPage(params.get('page'), pageCount)
+  const pageRows = visible.slice((page - 1) * pageSize, page * pageSize)
+
+  function goToPage(next: number) {
+    setParams((current) => writeParams(current, { page: String(next) }, { page: '1' }), { replace: true })
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
   async function saveQuantity(row: StockRow) {
     if (!supabase) return
-    const next = Number(drafts[row.id])
-    if (!Number.isInteger(next) || next < 0) {
-      setError('الكمية يجب أن تكون رقمًا صحيحًا غير سالب.')
+    const draft = drafts[row.id] ?? ''
+    const next = Number(draft)
+    if (draft === '' || !Number.isInteger(next) || next < 0) {
+      setError('اكتب الكمية رقمًا صحيحًا، مثل 0 أو 12.')
       return
     }
     setError(null)
@@ -92,7 +113,7 @@ export default function Inventory() {
     if (!supabase || !selected) return
     const color = selected.colors.find((item) => item.name === colorName)
     const nextQuantity = Number(quantity)
-    if (!size || !colorName || !Number.isInteger(nextQuantity) || nextQuantity < 0) {
+    if (!size || !colorName || quantity === '' || !Number.isInteger(nextQuantity) || nextQuantity < 0) {
       setError('اختر مقاسًا ولونًا وكمية صحيحة.')
       return
     }
@@ -116,8 +137,17 @@ export default function Inventory() {
   }
 
   return (
-    <Page title="المخزون" description="الكمية الدقيقة ظاهرة للمدير فقط. المتجر لاحقًا يرى التوفر من دون الرقم.">
-      <form onSubmit={addStock} className="panel grid gap-3 p-4 md:grid-cols-5">
+    <Page
+      title="المخزون"
+      description="الكمية الدقيقة ظاهرة للمدير فقط. المتجر لاحقًا يرى التوفر من دون الرقم."
+      action={
+        <button type="button" className={addOpen ? 'btn btn-ghost' : 'btn btn-primary'} onClick={() => setAddOpen((value) => !value)} aria-expanded={addOpen}>
+          {addOpen ? <X size={16} /> : <Plus size={16} />} {addOpen ? 'إغلاق' : 'إضافة كمية'}
+        </button>
+      }
+    >
+      {addOpen ? (
+      <form onSubmit={addStock} className="panel grid gap-3 p-4 md:grid-cols-5" style={{ animation: 'fade-in 0.15s both' }}>
         <Field label="المنتج">
           <select className="field" value={productId} onChange={(event) => { setProductId(event.target.value); setSize(''); setColorName('') }}>
             {products.length === 0 ? <option value="">لا توجد منتجات</option> : null}
@@ -137,46 +167,53 @@ export default function Inventory() {
           </select>
         </Field>
         <Field label="الكمية">
-          <input className="field" type="number" min="0" step="1" value={quantity} onChange={(event) => setQuantity(event.target.value)} />
+          <input className="field" type="text" inputMode="numeric" dir="ltr" maxLength={6} value={quantity} onChange={(event) => setQuantity(wholeNumber(event.target.value))} />
         </Field>
         <div className="flex items-end">
           <button className="btn btn-primary w-full" disabled={saving || !selected}>{saving ? 'جارٍ الإضافة…' : 'إضافة كمية'}</button>
         </div>
       </form>
+      ) : null}
       {selected && (selected.sizes.length === 0 || selected.colors.length === 0) ? (
         <ErrorNote>
           أضف المقاسات والألوان في صفحة المنتج قبل تسجيل مخزون له.{' '}
           <Link to={`/products/${selected.id}`} className="font-semibold underline">فتح المنتج</Link>
         </ErrorNote>
       ) : null}
-      <div className="panel grid gap-3 p-3 md:grid-cols-[1.4fr_0.8fr_auto]">
-        <label className="relative">
-          <Search size={16} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted" />
-          <input className="field ps-9" placeholder="ابحث بالمنتج أو المقاس أو اللون" value={query} onChange={(event) => setQuery(event.target.value)} />
-        </label>
-        <select className="field" value={sort} onChange={(event) => setParams((current) => writeParams(current, { sort: event.target.value }, { sort: 'quantity' }), { replace: true })}>
-          <option value="quantity">الكمية: الأقل</option>
-          <option value="quantity-desc">الكمية: الأعلى</option>
-          <option value="name">اسم المنتج</option>
-        </select>
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={onlyLow}
-            onChange={(event) => setParams((current) => writeParams(current, { low: event.target.checked ? '1' : null }), { replace: true })}
-          />
-          5 أو أقل فقط
-        </label>
-      </div>
-      <div className="flex items-center justify-between text-sm text-muted">
-        <p>{loading ? 'جارٍ التحميل…' : `${visible.length} صف`}</p>
-        {filtered ? (
-          <button type="button" className="text-olive" onClick={() => setParams({}, { replace: true })}>مسح التصفية</button>
-        ) : null}
-      </div>
       {error ? <ErrorNote>{error}</ErrorNote> : null}
-      <div className="panel overflow-x-auto">
+      <div className="panel">
+          <div className="flex flex-wrap items-center gap-2 rounded-t-[14px] border-b border-line bg-[#fbfbfc] px-3 py-2.5">
+          <label className="relative min-w-52 flex-1">
+            <Search size={16} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted" />
+            <input className="field !min-h-9 ps-9 text-[13px]" placeholder="ابحث بالمنتج أو المقاس أو اللون" value={query} onChange={(event) => setQuery(event.target.value)} />
+          </label>
+          <Dropdown
+            label="الترتيب"
+            icon={ArrowUpDown}
+            value={sort}
+            onChange={(next) => setParams((current) => writeParams(current, { sort: next, page: null }, { sort: 'quantity' }), { replace: true })}
+            options={[
+              { value: 'quantity', label: 'الكمية: الأقل' },
+              { value: 'quantity-desc', label: 'الكمية: الأعلى' },
+              { value: 'name', label: 'اسم المنتج' },
+            ]}
+          />
+          <label className="flex h-9 items-center gap-2 rounded-lg border border-line-strong bg-white px-3 text-[13px]">
+            <input
+              type="checkbox"
+              checked={onlyLow}
+              onChange={(event) => setParams((current) => writeParams(current, { low: event.target.checked ? '1' : null, page: null }), { replace: true })}
+            />
+            5 أو أقل فقط
+          </label>
+          <span className="ms-auto text-xs text-muted">{loading ? 'جارٍ التحميل…' : `${visible.length} صف`}</span>
+          {filtered ? (
+            <button type="button" className="text-xs font-medium text-accent hover:underline" onClick={() => setParams({}, { replace: true })}>مسح التصفية</button>
+          ) : null}
+          </div>
         {loading ? <Spinner /> : visible.length === 0 ? <Empty>لا توجد كميات مطابقة.</Empty> : (
+          <>
+          <div ref={listRef} className="overflow-x-auto">
           <table className="grid-table min-w-[760px]">
             <thead>
               <tr>
@@ -188,7 +225,7 @@ export default function Inventory() {
               </tr>
             </thead>
             <tbody>
-              {visible.map((row) => {
+              {pageRows.map((row) => {
                 const product = relatedProduct(row.products)
                 return (
                   <tr key={row.id}>
@@ -209,12 +246,14 @@ export default function Inventory() {
                     </td>
                     <td>
                       <input
-                        className="field w-24"
-                        type="number"
-                        min="0"
-                        step="1"
+                        className="field !min-h-9 w-24"
+                        type="text"
+                        inputMode="numeric"
+                        dir="ltr"
+                        maxLength={6}
+                        aria-label="الكمية"
                         value={drafts[row.id] ?? String(row.quantity)}
-                        onChange={(event) => setDrafts((current) => ({ ...current, [row.id]: event.target.value }))}
+                        onChange={(event) => setDrafts((current) => ({ ...current, [row.id]: wholeNumber(event.target.value) }))}
                       />
                     </td>
                     <td>
@@ -225,6 +264,17 @@ export default function Inventory() {
               })}
             </tbody>
           </table>
+          </div>
+          <Pagination
+            page={page}
+            pageCount={pageCount}
+            from={(page - 1) * pageSize + 1}
+            to={(page - 1) * pageSize + pageRows.length}
+            total={visible.length}
+            noun="صف"
+            onPage={goToPage}
+          />
+          </>
         )}
       </div>
     </Page>
