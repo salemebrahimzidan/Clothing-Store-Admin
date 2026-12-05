@@ -1,6 +1,7 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Pencil, Plus, Trash2, X } from 'lucide-react'
-import { Dropdown, Empty, ErrorNote, Page, TableSkeleton } from '../components/ui'
+import { Dropdown, Empty, ErrorNote, Page, Pagination, TableSkeleton } from '../components/ui'
+import { clampPage, useFitPageSize } from '../lib/useFitPageSize'
 import { centersOf, EGYPT_PLACES } from '../data/egyptPlaces'
 import { deleteShippingRate, loadShippingRates, rateKey, saveShippingRate, type ShippingRate } from '../lib/shipping'
 import { money } from '../lib/format'
@@ -88,6 +89,14 @@ export default function Shipping() {
 
   const centers = draft ? centersOf(draft.governorate) : []
 
+  // A page fills the screen; the rest go to the next page.
+  const listRef = useRef<HTMLDivElement>(null)
+  const pageSize = useFitPageSize(listRef, { enabled: !loading && rows.length > 0 })
+  const pageCount = Math.max(1, Math.ceil(rows.length / pageSize))
+  const [rawPage, setPage] = useState(1)
+  const page = clampPage(String(rawPage), pageCount)
+  const pageRows = rows.slice((page - 1) * pageSize, page * pageSize)
+
   return (
     <Page
       title="مصاريف الشحن"
@@ -111,7 +120,8 @@ export default function Shipping() {
             لا توجد أسعار بعد. أضف المحافظة والمركز وسعر الشحن.
           </Empty>
         ) : (
-          <div className="overflow-x-auto">
+          <>
+          <div ref={listRef} className="overflow-x-auto">
             <table className="grid-table min-w-[640px]">
               <thead>
                 <tr>
@@ -122,7 +132,7 @@ export default function Shipping() {
                 </tr>
               </thead>
               <tbody>
-                {rows.map((row) => (
+                {pageRows.map((row) => (
                   <tr key={rateKey(row)}>
                     <td className="font-medium">{row.governorate}</td>
                     <td>{row.center || 'كل المحافظة'}</td>
@@ -150,6 +160,16 @@ export default function Shipping() {
               </tbody>
             </table>
           </div>
+          <Pagination
+            page={page}
+            pageCount={pageCount}
+            from={(page - 1) * pageSize + 1}
+            to={(page - 1) * pageSize + pageRows.length}
+            total={rows.length}
+            noun="سعر"
+            onPage={setPage}
+          />
+          </>
         )}
       </section>
 
