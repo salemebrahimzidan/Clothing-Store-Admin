@@ -11,6 +11,7 @@ import { BarChart3, Bell,
   Shirt,
   ShoppingBag,
   Store,
+  Truck,
   Users,
   Warehouse,
   X,
@@ -42,7 +43,10 @@ const sections: { title: string; items: NavItem[] }[] = [
       { to: '/customers', label: 'العملاء', icon: Users },
     ],
   },
-  { title: 'الإعدادات', items: [{ to: '/access', label: 'الصلاحيات', icon: Shield }] },
+  { title: 'الإعدادات', items: [
+    { to: '/shipping', label: 'مصاريف الشحن', icon: Truck },
+    { to: '/access', label: 'الصلاحيات', icon: Shield },
+  ] },
 ]
 
 function headingFor(pathname: string) {
@@ -55,6 +59,7 @@ function headingFor(pathname: string) {
   if (pathname === '/customers') return 'العملاء'
   if (pathname === '/inventory') return 'المخزون'
   if (pathname === '/access') return 'الصلاحيات'
+  if (pathname === '/shipping') return 'مصاريف الشحن'
   return 'لوحة المتجر'
 }
 

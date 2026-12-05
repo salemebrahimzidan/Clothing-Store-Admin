@@ -12,7 +12,7 @@ import {
   ShoppingBag,
   type LucideIcon,
 } from 'lucide-react'
-import { ErrorNote, Page, StatusPill, statusTones } from '../components/ui'
+import { ErrorNote, OrderCode, Page, StatusPill, statusTones } from '../components/ui'
 import { formatDate, money, orderStatuses, relatedProduct, shortId, statusLabel, translateError, type Order, type OrderStatus, type StockRow } from '../lib/format'
 import { supabase } from '../lib/supabase'
 
@@ -141,7 +141,7 @@ export default function Dashboard() {
                     <tbody>
                       {data.recent.map((order) => (
                         <tr key={order.id}>
-                          <td><Link to={`/orders/${order.id}`} className="font-medium tabular" dir="ltr">#{shortId(order.id)}</Link></td>
+                          <td><Link to={`/orders/${order.id}`} className="inline-flex"><OrderCode code={shortId(order.id)} /></Link></td>
                           <td>
                             <p className="font-medium">{order.customer_name}</p>
                             <p className="text-xs text-muted" dir="ltr">{order.phone || order.email || '—'}</p>

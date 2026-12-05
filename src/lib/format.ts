@@ -62,10 +62,17 @@ export type Order = {
   postal_code: string | null
   status: OrderStatus
   total: number
+  shipping_fee?: number | string | null
   notes: string | null
   stock_committed: boolean
   created_at: string
   updated_at: string
+  // Delivery location columns (only after the proposed migration is applied).
+  latitude?: number | string | null
+  longitude?: number | string | null
+  district?: string | null
+  building?: string | null
+  address_details?: string | null
 }
 
 export type Profile = {
@@ -148,7 +155,12 @@ export function formatDate(value: string) {
 }
 
 export function shortId(id: string) {
-  return id.slice(0, 8)
+  const compact = id.replace(/-/g, '').slice(0, 8).toUpperCase()
+  return compact.length > 4 ? `${compact.slice(0, 4)}-${compact.slice(4)}` : compact
+}
+
+export function orderNo(index: number) {
+  return String(index).padStart(4, '0')
 }
 
 export function asColors(value: unknown): ProductColor[] {

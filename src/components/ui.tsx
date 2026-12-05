@@ -157,6 +157,18 @@ export function Field({
   )
 }
 
+export function OrderCode({ code }: { code: string }) {
+  return (
+    <span
+      dir="ltr"
+      className="inline-flex items-center rounded-lg bg-slate-900 px-2.5 py-1 font-mono text-[12.5px] font-semibold tracking-[0.12em] text-white shadow-[0_1px_2px_rgba(15,23,42,0.18)]"
+    >
+      <span className="me-1 text-[11px] tracking-normal text-white/45">#</span>
+      {code}
+    </span>
+  )
+}
+
 export function StatusPill({ status }: { status: string }) {
   const tone = statusTones[status] ?? statusTones.pending
   return (

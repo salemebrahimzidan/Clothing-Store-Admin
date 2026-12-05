@@ -13,6 +13,7 @@ import NotFound from './pages/NotFound'
 import ProductForm from './pages/ProductForm'
 import Products from './pages/Products'
 import Reports from './pages/Reports'
+import Shipping from './pages/Shipping'
 
 function RequireAdmin() {
   const { ready, email } = useAuth()
@@ -36,6 +37,7 @@ export default function App() {
         <Route path="customers" element={<Customers />} />
         <Route path="inventory" element={<Inventory />} />
         <Route path="access" element={<Access />} />
+        <Route path="shipping" element={<Shipping />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>
