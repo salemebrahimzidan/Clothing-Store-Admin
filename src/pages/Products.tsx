@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { LayoutGrid, List, Pencil, Plus, Search, Star, Trash2, X, ArrowUpDown } from 'lucide-react'
-import { ConfirmButton, Empty, ErrorNote, Page, Pagination, Spinner, Switch, Thumb, Dropdown } from '../components/ui'
+import { LayoutGrid, List, Pencil, Plus, Search, Star, Trash2, X, ArrowUpDown, Tag } from 'lucide-react'
+import { ConfirmButton, Empty, ErrorNote, Page, Pagination, Switch, TableSkeleton, Thumb, Dropdown } from '../components/ui'
 import { asColors, categoryLabel, money, translateError, type Category, type Product } from '../lib/format'
 import { useDebouncedParam, writeParams } from '../lib/search'
 import { supabase } from '../lib/supabase'
@@ -194,20 +194,17 @@ export default function Products() {
               onChange={(event) => setQuery(event.target.value)}
             />
           </label>
-          <div className="flex rounded-lg border border-line-strong bg-white p-0.5" role="group" aria-label="القسم">
-            {(['all', 'Women', 'Men'] as const).map((item) => (
-              <button
-                key={item}
-                type="button"
-                onClick={() => setFilter({ category: item })}
-                className={`rounded-md px-3 py-1.5 text-[13px] font-medium transition ${
-                  category === item ? 'bg-slate-900 text-white' : 'text-muted hover:text-ink'
-                }`}
-              >
-                {item === 'all' ? 'كل الأقسام' : categoryLabel(item)}
-              </button>
-            ))}
-          </div>
+          <Dropdown
+            label="القسم"
+            icon={Tag}
+            value={category}
+            onChange={(next) => setFilter({ category: next as typeof category })}
+            options={[
+              { value: 'all', label: 'الكل' },
+              { value: 'Women', label: categoryLabel('Women') },
+              { value: 'Men', label: categoryLabel('Men') },
+            ]}
+          />
           <Dropdown
             label="الترتيب"
             icon={ArrowUpDown}
@@ -236,7 +233,7 @@ export default function Products() {
           ) : null}
         </div>
 
-        {loading ? <Spinner /> : visible.length === 0 ? (
+        {loading ? <TableSkeleton /> : visible.length === 0 ? (
           <Empty
             action={rows.length === 0
               ? <Link to="/products/new" className="btn btn-primary"><Plus size={16} /> إضافة أول منتج</Link>

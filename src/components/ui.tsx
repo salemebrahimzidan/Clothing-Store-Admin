@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { Check, ChevronDown, ChevronLeft, ChevronRight, type LucideIcon } from 'lucide-react'
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Shirt, type LucideIcon } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { statusLabel } from '../lib/format'
 
@@ -48,13 +48,45 @@ export function Page({
   )
 }
 
-export function Spinner() {
+export function TableSkeleton({ rows = 8 }: { rows?: number }) {
   return (
-    <div className="grid min-h-40 place-items-center" role="status">
-      <span className="inline-flex items-center gap-2.5 text-[13px] text-muted">
-        <span className="h-4 w-4 animate-spin rounded-full border-2 border-line border-t-accent" aria-hidden="true" />
-        جارٍ التحميل…
-      </span>
+    <div role="status" aria-live="polite" aria-label="جارٍ التحميل">
+      <span className="sr-only">جارٍ التحميل…</span>
+      <div className="h-0.5 overflow-hidden bg-accent-soft">
+        <span className="skeleton block h-full w-1/3 rounded-none" />
+      </div>
+      {Array.from({ length: rows }, (_, index) => (
+        <div key={index} className="flex items-center gap-4 border-b border-[#f1f2f4] px-4 py-3.5 last:border-b-0">
+          <span className="skeleton h-12 w-10 shrink-0 rounded-lg" />
+          <span className="min-w-0 flex-1">
+            <span className="skeleton h-3.5 w-[42%] max-w-56" />
+            <span className="skeleton mt-2 h-2.5 w-[24%] max-w-32" />
+          </span>
+          <span className="skeleton hidden h-3 w-16 sm:block" />
+          <span className="skeleton hidden h-6 w-16 rounded-full md:block" />
+          <span className="skeleton h-3 w-14" />
+        </div>
+      ))}
+    </div>
+  )
+}
+
+// Full-screen loading splash, the same one index.html shows on open/refresh
+// (its styles live there), so the hand-off from page load to app is seamless.
+export function SplashScreen() {
+  return (
+    <div className="app-splash" role="status">
+      <span className="app-splash__orb app-splash__orb--a" />
+      <span className="app-splash__orb app-splash__orb--b" />
+      <div className="app-splash__inner" aria-hidden="true">
+        <div className="app-splash__mark">
+          <div className="app-splash__tile">
+            <Shirt strokeWidth={1.8} />
+          </div>
+        </div>
+        <p className="app-splash__name">Clothing Store</p>
+      </div>
+      <span className="app-splash__label">جارٍ التحميل…</span>
     </div>
   )
 }
@@ -309,7 +341,7 @@ export function Pagination({
   )
 }
 
-export type DropdownOption = { value: string; label: string }
+export type DropdownOption = { value: string; label: string; hint?: string; swatch?: string }
 
 // A styled select for toolbars: a button showing the current choice and a
 // menu with a check on the selected option. Keyboard: arrows, Enter, Escape.
@@ -320,6 +352,10 @@ export function Dropdown({
   label,
   icon: Icon,
   className = '',
+  variant = 'toolbar',
+  placeholder = 'اختر',
+  emptyText = 'لا توجد خيارات',
+  disabled = false,
 }: {
   value: string
   options: DropdownOption[]
@@ -327,12 +363,18 @@ export function Dropdown({
   label: string
   icon?: LucideIcon
   className?: string
+  /** "field" matches form inputs: full height, placeholder, no label prefix. */
+  variant?: 'toolbar' | 'field'
+  placeholder?: string
+  emptyText?: string
+  disabled?: boolean
 }) {
+  const isField = variant === 'field'
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(0)
   const rootRef = useRef<HTMLDivElement>(null)
   const listId = useId()
-  const selected = options.find((option) => option.value === value) ?? options[0]
+  const selected = options.find((option) => option.value === value) ?? (isField ? undefined : options[0])
 
   useEffect(() => {
     if (!open) return
@@ -348,7 +390,8 @@ export function Dropdown({
     setOpen(true)
   }
 
-  function choose(option: DropdownOption) {
+  function choose(option: DropdownOption | undefined) {
+    if (!option) return
     onChange(option.value)
     setOpen(false)
   }
@@ -359,6 +402,10 @@ export function Dropdown({
         event.preventDefault()
         show()
       }
+      return
+    }
+    if (options.length === 0) {
+      if (event.key === 'Escape' || event.key === 'Tab') setOpen(false)
       return
     }
     if (event.key === 'ArrowDown') {
@@ -380,19 +427,21 @@ export function Dropdown({
       <button
         type="button"
         onClick={() => (open ? setOpen(false) : show())}
+        disabled={disabled}
         onKeyDown={onKeyDown}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={listId}
         aria-label={`${label}: ${selected?.label ?? ''}`}
         aria-activedescendant={open ? `${listId}-${active}` : undefined}
-        className={`flex h-9 w-full items-center gap-2 rounded-lg border bg-white ps-3 pe-2.5 text-[13px] whitespace-nowrap transition ${
-          open ? 'border-accent ring-3 ring-accent/15' : 'border-line-strong hover:border-subtle'
-        }`}
+        className={`flex w-full items-center gap-2 border bg-white ps-3 pe-2.5 whitespace-nowrap transition disabled:cursor-not-allowed disabled:bg-slate-50 disabled:opacity-60 ${
+          isField ? 'h-10 rounded-[10px] text-[13.5px]' : 'h-9 rounded-lg text-[13px]'
+        } ${open ? 'border-accent ring-3 ring-accent/15' : 'border-line-strong hover:border-subtle'}`}
       >
         {Icon ? <Icon size={15} className="shrink-0 text-subtle" /> : null}
-        <span className="text-muted">{label}:</span>
-        <span className="flex-1 truncate text-start font-medium text-ink">{selected?.label}</span>
+        {isField ? null : <span className="text-muted">{label}:</span>}
+        {selected?.swatch ? <span className="h-3.5 w-3.5 shrink-0 rounded-full ring-1 ring-black/15" style={{ background: selected.swatch }} /> : null}
+        <span className={`flex-1 truncate text-start ${selected ? 'font-medium text-ink' : 'text-subtle'}`}>{selected?.label ?? placeholder}</span>
         <ChevronDown size={15} className={`shrink-0 text-subtle transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
       {open ? (
@@ -400,9 +449,10 @@ export function Dropdown({
           id={listId}
           role="listbox"
           aria-label={label}
-          className="absolute end-0 top-full z-30 mt-1.5 min-w-full overflow-hidden rounded-xl border border-line bg-white p-1 shadow-lg shadow-slate-900/10"
+          className="scroll-thin absolute end-0 top-full z-30 mt-1.5 max-h-64 min-w-full overflow-y-auto rounded-xl border border-line bg-white p-1 shadow-lg shadow-slate-900/10"
           style={{ animation: 'fade-in 0.12s both' }}
         >
+          {options.length === 0 ? <li className="px-3 py-2.5 text-[13px] text-muted">{emptyText}</li> : null}
           {options.map((option, index) => {
             const isSelected = option.value === selected?.value
             return (
@@ -412,12 +462,18 @@ export function Dropdown({
                 role="option"
                 aria-selected={isSelected}
                 onMouseEnter={() => setActive(index)}
-                onClick={() => choose(option)}
+                // preventDefault: inside a <label> the click would otherwise re-press the button
+                onClick={(event) => {
+                  event.preventDefault()
+                  choose(option)
+                }}
                 className={`flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-[13px] whitespace-nowrap ${
                   index === active ? 'bg-slate-100 text-ink' : 'text-ink-2'
                 } ${isSelected ? 'font-semibold text-accent' : ''}`}
               >
+                {option.swatch ? <span className="h-3.5 w-3.5 shrink-0 rounded-full ring-1 ring-black/15" style={{ background: option.swatch }} /> : null}
                 <span className="flex-1">{option.label}</span>
+                {option.hint ? <span className="text-xs font-normal text-subtle">{option.hint}</span> : null}
                 <Check size={15} className={isSelected ? 'text-accent' : 'invisible'} />
               </li>
             )

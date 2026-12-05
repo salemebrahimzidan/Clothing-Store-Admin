@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   AlertTriangle,
@@ -12,11 +12,9 @@ import {
   ShoppingBag,
   type LucideIcon,
 } from 'lucide-react'
-import { ErrorNote, Page, Spinner, StatusPill, statusTones } from '../components/ui'
+import { ErrorNote, Page, StatusPill, statusTones } from '../components/ui'
 import { formatDate, money, orderStatuses, relatedProduct, shortId, statusLabel, translateError, type Order, type OrderStatus, type StockRow } from '../lib/format'
 import { supabase } from '../lib/supabase'
-
-const DAYS = 14
 
 type Snapshot = {
   products: number
@@ -26,15 +24,8 @@ type Snapshot = {
   stockRows: number
   revenue: number
   byStatus: Record<OrderStatus, number>
-  daily: { day: Date; orders: number; revenue: number }[]
   recent: Order[]
   stock: StockRow[]
-}
-
-function startOfDay(date: Date) {
-  const copy = new Date(date)
-  copy.setHours(0, 0, 0, 0)
-  return copy
 }
 
 export default function Dashboard() {
@@ -45,10 +36,9 @@ export default function Dashboard() {
     if (!supabase) return
     const client = supabase
     let ignore = false
-    const since = startOfDay(new Date(Date.now() - (DAYS - 1) * 86_400_000))
 
     async function load() {
-      const [products, orders, lowStock, outOfStock, stockRows, totals, recent, stock, period] = await Promise.all([
+      const [products, orders, lowStock, outOfStock, stockRows, totals, recent, stock] = await Promise.all([
         client.from('products').select('id', { count: 'exact', head: true }),
         client.from('orders').select('id', { count: 'exact', head: true }),
         client.from('product_stock').select('id', { count: 'exact', head: true }).gt('quantity', 0).lte('quantity', 5),
@@ -57,9 +47,8 @@ export default function Dashboard() {
         client.from('orders').select('total, status'),
         client.from('orders').select('id, customer_name, total, status, created_at, email, phone, address, city, postal_code, notes, stock_committed, user_id, updated_at').order('created_at', { ascending: false }).limit(6),
         client.from('product_stock').select('id, product_id, size, color_name, color_hex, image, quantity, created_at, updated_at, products(name)').lte('quantity', 5).order('quantity').limit(6),
-        client.from('orders').select('created_at, total, status').gte('created_at', since.toISOString()),
       ])
-      const failed = [products, orders, lowStock, outOfStock, stockRows, totals, recent, stock, period].find((result) => result.error)
+      const failed = [products, orders, lowStock, outOfStock, stockRows, totals, recent, stock].find((result) => result.error)
       if (failed?.error) throw new Error(translateError(failed.error))
       if (ignore) return
 
@@ -70,19 +59,6 @@ export default function Dashboard() {
         if (row.status !== 'cancelled') revenue += Number(row.total)
       }
 
-      const daily = Array.from({ length: DAYS }, (_, index) => ({
-        day: new Date(since.getTime() + index * 86_400_000),
-        orders: 0,
-        revenue: 0,
-      }))
-      for (const row of period.data ?? []) {
-        const index = Math.floor((startOfDay(new Date(row.created_at)).getTime() - since.getTime()) / 86_400_000)
-        const bucket = daily[index]
-        if (!bucket) continue
-        bucket.orders += 1
-        if (row.status !== 'cancelled') bucket.revenue += Number(row.total)
-      }
-
       setData({
         products: products.count ?? 0,
         orders: orders.count ?? 0,
@@ -91,7 +67,6 @@ export default function Dashboard() {
         stockRows: stockRows.count ?? 0,
         revenue,
         byStatus,
-        daily,
         recent: (recent.data ?? []) as Order[],
         stock: (stock.data ?? []) as StockRow[],
       })
@@ -119,12 +94,12 @@ export default function Dashboard() {
       }
     >
       {error ? <ErrorNote>{error}</ErrorNote> : null}
-      {!data && !error ? <Spinner /> : null}
+      {!data && !error ? <DashboardSkeleton /> : null}
       {data ? (
         <>
           {data.stockRows > 0 && data.outOfStock === data.stockRows ? <SetupBanner products={data.products} /> : null}
 
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <Kpi icon={Banknote} tone="indigo" label="المبيعات" value={money(data.revenue)} hint="بدون الطلبات الملغاة" href="/orders" />
             <Kpi icon={ShoppingBag} tone="sky" label="الطلبات" value={String(data.orders)} hint={`${data.byStatus.pending} بانتظار المراجعة`} href="/orders" />
             <Kpi icon={Shirt} tone="violet" label="المنتجات" value={String(data.products)} hint={`${data.stockRows} مقاس ولون`} href="/products" />
@@ -138,10 +113,8 @@ export default function Dashboard() {
             />
           </div>
 
-          <div className="grid gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
-            <OrdersChart daily={data.daily} />
-            <StatusBreakdown byStatus={data.byStatus} total={data.orders} />
-          </div>
+          <StatusRow byStatus={data.byStatus} />
+
 
           <div className="grid gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
             <article className="panel overflow-hidden">
@@ -246,7 +219,7 @@ function Kpi({
   href: string
 }) {
   return (
-    <Link to={href} className="panel group block p-5 transition hover:border-line-strong hover:shadow-md">
+    <Link to={href} className="panel group block min-w-0 p-4 transition hover:border-line-strong hover:shadow-md">
       <div className="flex items-start justify-between gap-3">
         <p className="text-[13px] font-medium text-muted">{label}</p>
         <span className={`grid h-9 w-9 place-items-center rounded-lg ${kpiTones[tone]}`}>
@@ -284,117 +257,60 @@ function SetupBanner({ products }: { products: number }) {
   )
 }
 
-function OrdersChart({ daily }: { daily: Snapshot['daily'] }) {
-  const [hover, setHover] = useState<number | null>(null)
-  const max = Math.max(4, ...daily.map((point) => point.orders))
-  const ticks = useMemo(() => {
-    const step = Math.max(1, Math.ceil(max / 4))
-    return Array.from({ length: Math.floor(max / step) + 1 }, (_, index) => index * step)
-  }, [max])
-  const top = ticks[ticks.length - 1] || 1
-  const totalOrders = daily.reduce((sum, point) => sum + point.orders, 0)
-  const totalRevenue = daily.reduce((sum, point) => sum + point.revenue, 0)
-  const dayLabel = new Intl.DateTimeFormat('ar-EG', { day: 'numeric', month: 'short' })
-  const active = hover !== null ? daily[hover] : null
-
+function DashboardSkeleton() {
   return (
-    <article className="panel overflow-hidden">
-      <header className="panel-header">
-        <div>
-          <h2 className="panel-title">الطلبات اليومية</h2>
-          <p className="mt-0.5 text-xs text-muted">آخر {DAYS} يومًا</p>
-        </div>
-        <div className="text-end">
-          <p className="text-lg font-bold leading-none tabular">{totalOrders}</p>
-          <p className="mt-1 text-xs text-muted tabular">{money(totalRevenue)}</p>
-        </div>
-      </header>
-      <div className="px-5 pb-4 pt-5">
-        <div className="relative h-52" dir="ltr">
-          {ticks.map((tick) => (
-            <div key={tick} className="absolute inset-x-0 flex translate-y-1/2 items-center gap-2" style={{ bottom: `${(tick / top) * 100}%` }}>
-              <span className="w-6 text-end text-[11px] leading-none text-subtle tabular">{tick}</span>
-              <span className={`h-px flex-1 ${tick === 0 ? 'bg-line-strong' : 'bg-slate-100'}`} />
-            </div>
-          ))}
-          <div className="absolute inset-y-0 end-0 start-8 flex items-end gap-[2px]" onMouseLeave={() => setHover(null)}>
-            {daily.map((point, index) => (
-              <button
-                key={point.day.toISOString()}
-                type="button"
-                className="group relative flex h-full flex-1 items-end justify-center outline-none"
-                onMouseEnter={() => setHover(index)}
-                onFocus={() => setHover(index)}
-                onBlur={() => setHover(null)}
-                aria-label={`${dayLabel.format(point.day)}: ${point.orders} طلب، ${money(point.revenue)}`}
-              >
-                <span className={`absolute inset-0 rounded-md transition ${hover === index ? 'bg-slate-100/70' : ''}`} />
-                <span
-                  className={`relative w-full max-w-7 rounded-t-[4px] transition ${hover === index ? 'bg-accent-hover' : 'bg-accent'}`}
-                  style={{ height: point.orders ? `${(point.orders / top) * 100}%` : '2px', opacity: point.orders ? 1 : 0.25 }}
-                />
-              </button>
-            ))}
+    <div role="status" aria-label="جارٍ التحميل" className="flex flex-col gap-4">
+      <span className="sr-only">جارٍ التحميل…</span>
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {Array.from({ length: 4 }, (_, index) => (
+          <div key={index} className="panel p-4">
+            <span className="skeleton h-3 w-24" />
+            <span className="skeleton mt-4 h-7 w-28" />
+            <span className="skeleton mt-3 h-2.5 w-20" />
           </div>
-          {active ? (
-            <div
-              className="pointer-events-none absolute -top-2 z-10 -translate-x-1/2 rounded-lg bg-slate-900 px-3 py-2 text-xs text-white shadow-lg"
-              style={{ left: `calc(2rem + (100% - 2rem) * ${(hover! + 0.5) / daily.length})` }}
-              dir="rtl"
-            >
-              <p className="font-semibold">{dayLabel.format(active.day)}</p>
-              <p className="mt-0.5 text-white/80 tabular">{active.orders} طلب · {money(active.revenue)}</p>
-            </div>
-          ) : null}
-        </div>
-        <div className="mt-2 flex justify-between ps-8 text-[11px] text-subtle" dir="ltr">
-          <span>{dayLabel.format(daily[0].day)}</span>
-          <span>{dayLabel.format(daily[Math.floor(daily.length / 2)].day)}</span>
-          <span>{dayLabel.format(daily[daily.length - 1].day)}</span>
-        </div>
-        <table className="sr-only">
-          <caption>الطلبات اليومية لآخر {DAYS} يومًا</caption>
-          <thead><tr><th>اليوم</th><th>الطلبات</th><th>المبيعات</th></tr></thead>
-          <tbody>
-            {daily.map((point) => (
-              <tr key={point.day.toISOString()}><td>{dayLabel.format(point.day)}</td><td>{point.orders}</td><td>{money(point.revenue)}</td></tr>
-            ))}
-          </tbody>
-        </table>
+        ))}
       </div>
-    </article>
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
+        <div className="panel p-5">
+          <span className="skeleton h-4 w-32" />
+          <span className="skeleton mt-6 h-44 w-full" />
+        </div>
+        <div className="panel space-y-4 p-5">
+          <span className="skeleton h-4 w-28" />
+          <span className="skeleton h-3 w-full" />
+          <span className="skeleton h-3 w-full" />
+          <span className="skeleton h-3 w-4/5" />
+          <span className="skeleton h-3 w-3/5" />
+        </div>
+      </div>
+    </div>
   )
 }
 
-function StatusBreakdown({ byStatus, total }: { byStatus: Record<OrderStatus, number>; total: number }) {
+function StatusRow({ byStatus }: { byStatus: Record<OrderStatus, number> }) {
   return (
-    <article className="panel overflow-hidden">
-      <header className="panel-header">
-        <h2 className="panel-title">حالات الطلبات</h2>
-        <span className="text-xs text-muted tabular">{total} إجمالي</span>
-      </header>
-      <ul className="flex flex-col gap-4 px-5 py-5">
-        {orderStatuses.map((status) => {
-          const count = byStatus[status] ?? 0
-          const share = total ? (count / total) * 100 : 0
-          return (
-            <li key={status}>
-              <Link to={`/orders?status=${status}`} className="group block">
-                <div className="flex items-center gap-2 text-[13px]">
-                  <span className={`h-2 w-2 rounded-full ${statusTones[status].dot}`} aria-hidden="true" />
-                  <span className="flex-1 text-ink-2 group-hover:text-ink">{statusLabel(status)}</span>
-                  {status === 'pending' && count > 0 ? <Clock3 size={13} className="text-gold" aria-hidden="true" /> : null}
-                  <span className="font-semibold tabular">{count}</span>
-                  <span className="w-10 text-end text-xs text-subtle tabular">{Math.round(share)}%</span>
-                </div>
-                <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100">
-                  <div className="h-full rounded-full bg-slate-400 transition-all group-hover:bg-accent" style={{ width: `${share}%` }} />
-                </div>
-              </Link>
-            </li>
-          )
-        })}
-      </ul>
-    </article>
+    <nav aria-label="حالات الطلبات" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+      {orderStatuses.map((status) => {
+        const count = byStatus[status] ?? 0
+        const waiting = status === 'pending' && count > 0
+        return (
+          <Link
+            key={status}
+            to={`/orders?status=${status}`}
+            className={`panel group flex items-center gap-3 px-4 py-3 transition hover:border-accent/40 hover:shadow-sm ${waiting ? 'ring-1 ring-amber-300' : ''}`}
+          >
+            <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${statusTones[status].dot}`} aria-hidden="true" />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[13px] text-muted group-hover:text-ink">{statusLabel(status)}</span>
+              <span className="mt-0.5 flex items-center gap-1.5 text-xl font-semibold tabular">
+                {count}
+                {waiting ? <Clock3 size={14} className="text-gold" aria-hidden="true" /> : null}
+              </span>
+            </span>
+            <ArrowLeft size={15} className="text-subtle opacity-0 transition group-hover:opacity-100" aria-hidden="true" />
+          </Link>
+        )
+      })}
+    </nav>
   )
 }

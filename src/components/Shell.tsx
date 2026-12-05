@@ -1,7 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import {
-  Bell,
+import { BarChart3, Bell,
   ChevronLeft,
   LayoutDashboard,
   LogOut,
@@ -25,7 +24,10 @@ import { statusTones } from './ui'
 type NavItem = { to: string; label: string; icon: LucideIcon; end?: boolean }
 
 const sections: { title: string; items: NavItem[] }[] = [
-  { title: 'عام', items: [{ to: '/', label: 'لوحة القيادة', icon: LayoutDashboard, end: true }] },
+  { title: 'عام', items: [
+    { to: '/', label: 'لوحة القيادة', icon: LayoutDashboard, end: true },
+    { to: '/reports', label: 'الطلبات اليومية', icon: BarChart3 },
+  ] },
   {
     title: 'الكتالوج',
     items: [

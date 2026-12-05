@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Search, ArrowUpDown, Filter } from 'lucide-react'
-import { Empty, ErrorNote, Page, Spinner, StatusPill, Dropdown } from '../components/ui'
+import { Empty, ErrorNote, Page, StatusPill, TableSkeleton, Dropdown } from '../components/ui'
 import { formatDate, money, orderStatuses, searchTerm, shortId, statusLabel, translateError, type Order, type OrderStatus } from '../lib/format'
 import { useDebouncedParam, writeParams } from '../lib/search'
 import { supabase } from '../lib/supabase'
@@ -38,7 +38,6 @@ export default function Orders() {
     const term = searchTerm(params.get('q') ?? '')
 
     async function load() {
-      setLoading(true)
       let request = client.from('orders').select('*')
       if (term) request = request.or(`customer_name.ilike.%${term}%,email.ilike.%${term}%,phone.ilike.%${term}%`)
       if (status !== 'all') request = request.eq('status', status)
@@ -93,14 +92,14 @@ export default function Orders() {
         />
       </div>
       <div className="flex items-center justify-between text-sm text-muted">
-        <p>{loading ? 'جارٍ التحميل…' : `${rows.length} طلب`}</p>
+        <p>{loading ? 'جارٍ جلب الطلبات' : `${rows.length} طلب`}</p>
         {filtered ? (
           <button type="button" className="text-olive" onClick={() => setParams({}, { replace: true })}>مسح التصفية</button>
         ) : null}
       </div>
       {error ? <ErrorNote>{error}</ErrorNote> : null}
       <div className="panel overflow-x-auto">
-        {loading ? <Spinner /> : rows.length === 0 ? (
+        {loading ? <TableSkeleton /> : rows.length === 0 ? (
           <Empty action={filtered ? <button type="button" className="btn btn-ghost" onClick={() => setParams({}, { replace: true })}>عرض كل الطلبات</button> : undefined}>
             {filtered ? 'لا توجد طلبات مطابقة.' : 'لا توجد طلبات بعد.'}
           </Empty>

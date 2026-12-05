@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ArrowRight, Check, ExternalLink, ImagePlus, Loader2, Plus, Star, Trash2, UploadCloud, X } from 'lucide-react'
 import { uploadProductImage } from '../components/ImageUpload'
-import { ConfirmButton, ErrorNote, Spinner, Switch } from '../components/ui'
+import { ConfirmButton, ErrorNote, Switch } from '../components/ui'
 import { asColors, categories, categoryLabel, formatDate, money, translateError, type Category } from '../lib/format'
 import { supabase } from '../lib/supabase'
 
@@ -15,6 +15,27 @@ const SIZE_PRESETS: { label: string; sizes: string[] }[] = [
   { label: '28 – 36', sizes: ['28', '30', '32', '34', '36'] },
   { label: 'مقاس واحد', sizes: ['One Size'] },
 ]
+
+const COLOR_PRESETS: { name: string; hex: string; light?: boolean }[] = [
+  { name: "أسود", hex: "#111827" },
+  { name: "أبيض", hex: "#ffffff", light: true },
+  { name: "رمادي", hex: "#9ca3af", light: true },
+  { name: "بيج", hex: "#d6c3a5", light: true },
+  { name: "بني", hex: "#7c4a2d" },
+  { name: "كحلي", hex: "#1e3a5f" },
+  { name: "أزرق", hex: "#2563eb" },
+  { name: "أحمر", hex: "#dc2626" },
+  { name: "وردي", hex: "#f472b6", light: true },
+  { name: "أخضر", hex: "#16a34a" },
+  { name: "زيتي", hex: "#556b2f" },
+]
+
+// Price: digits and one dot only (Arabic digits become 0-9).
+const toPrice = (value: string) => {
+  const ascii = value.replace(/[٠-٩]/g, (digit) => String("٠١٢٣٤٥٦٧٨٩".indexOf(digit))).replace(/[٫,]/g, ".").replace(/[^0-9.]/g, "")
+  const [whole, ...rest] = ascii.split(".")
+  return rest.length ? `${whole}.${rest.join("").slice(0, 2)}` : whole
+}
 
 let uidCounter = 0
 const newUid = () => `c${++uidCounter}`
@@ -54,16 +75,6 @@ const blankDraft = (): Draft => ({
   qty: {},
 })
 
-function slugify(value: string) {
-  return value
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9\s-]/g, '')
-    .replace(/[\s_]+/g, '-')
-    .replace(/-+/g, '-')
-    .replace(/^-|-$/g, '')
-}
-
 export default function ProductForm() {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -78,8 +89,8 @@ export default function ProductForm() {
   const [stockRows, setStockRows] = useState<StockRecord[]>([])
   const [meta, setMeta] = useState<{ created: string; updated: string } | null>(null)
   const [uploading, setUploading] = useState(0)
-  const [lang, setLang] = useState<'ar' | 'en'>('ar')
   const [reloadKey, setReloadKey] = useState(0)
+  const [customColor, setCustomColor] = useState(false)
   const formRef = useRef<HTMLFormElement>(null)
 
   const set = useCallback(<K extends keyof Draft>(key: K, value: Draft[K]) => {
@@ -148,10 +159,6 @@ export default function ProductForm() {
     0,
   )
   const optionCount = draft.sizes.length * namedColors.length
-  const inStockCount = draft.sizes.reduce(
-    (sum, size) => sum + namedColors.filter((color) => (Number(draft.qty[cellKey(size, color.uid)]) || 0) > 0).length,
-    0,
-  )
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -174,6 +181,15 @@ export default function ProductForm() {
     set('colors', draft.colors.map((color) => (color.uid === uid ? { ...color, ...patch } : color)))
   }
 
+  function togglePreset(preset: { name: string; hex: string }) {
+    if (namedColors.some((color) => color.name === preset.name)) {
+      const rest = draft.colors.filter((color) => color.name !== preset.name)
+      set("colors", rest.length ? rest : [emptyColor()])
+    } else {
+      set("colors", [...namedColors, { ...emptyColor(), name: preset.name, hex: preset.hex }])
+    }
+  }
+
   async function onSubmit(event: FormEvent) {
     event.preventDefault()
     if (!supabase || saving) return
@@ -185,7 +201,9 @@ export default function ProductForm() {
     const price = Number(draft.price)
     const cleanSlug = draft.slug.trim().toLowerCase()
 
-    if (!draft.name.trim()) return setError('اكتب اسم المنتج بالإنجليزية (يظهر في المتجر بالإنجليزية وفي الطلبات).')
+    const arabicName = draft.nameAr.trim()
+    const arabicDescription = draft.descriptionAr.trim()
+    if (!arabicName) return setError('اكتب اسم المنتج.')
     if (!draft.image.trim()) return setError('أضف الصورة الرئيسية للمنتج.')
     if (!draft.price.trim() || Number.isNaN(price) || price < 0) return setError('اكتب سعرًا صحيحًا.')
     if (new Set(nameKeys).size !== nameKeys.length) return setError('أسماء الألوان مكررة.')
@@ -193,11 +211,12 @@ export default function ProductForm() {
     if (uploading > 0) return setError('انتظر حتى ينتهي رفع الصور.')
 
     const payload = {
-      name: draft.name.trim(),
-      name_ar: draft.nameAr.trim() || null,
+      // Arabic only: the store's English view shows the same Arabic text.
+      name: arabicName,
+      name_ar: arabicName,
       slug: cleanSlug || null,
-      description: draft.description.trim(),
-      description_ar: draft.descriptionAr.trim() || null,
+      description: arabicDescription,
+      description_ar: arabicDescription || null,
       price,
       category: draft.category,
       image: draft.image.trim(),
@@ -284,7 +303,22 @@ export default function ProductForm() {
     navigate('/products', { replace: true })
   }
 
-  if (loading) return <Spinner />
+  if (loading) {
+    return (
+      <div className="mx-auto grid w-full max-w-7xl gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]" role="status" aria-label="جارٍ التحميل">
+        <span className="sr-only">جارٍ التحميل…</span>
+        <div className="panel space-y-4 p-5">
+          <span className="skeleton h-7 w-40" />
+          {Array.from({ length: 6 }, (_, index) => <span key={index} className="skeleton h-10 w-full" />)}
+        </div>
+        <div className="panel p-5">
+          <span className="skeleton h-56 w-full" />
+          <span className="skeleton mt-4 h-4 w-32" />
+          <span className="skeleton mt-2 h-3 w-24" />
+        </div>
+      </div>
+    )
+  }
   if (!found) {
     return (
       <div className="mx-auto max-w-md space-y-4 py-10 text-center">
@@ -297,144 +331,173 @@ export default function ProductForm() {
   const title = draft.nameAr.trim() || draft.name.trim() || (isNew ? 'منتج جديد' : 'منتج')
 
   return (
-    <form ref={formRef} onSubmit={onSubmit} className="mx-auto flex w-full max-w-7xl flex-col gap-5" noValidate>
-      {/* Header */}
-      <div className="sticky top-16 z-10 -mx-4 border-b border-line bg-paper/90 px-4 py-3 backdrop-blur md:-mx-8 md:px-8">
-        <div className="flex flex-wrap items-center gap-3">
-          <Link to="/products" className="btn btn-ghost btn-icon" aria-label="العودة إلى المنتجات" title="المنتجات">
-            <ArrowRight size={16} />
-          </Link>
-          <div className="min-w-0 flex-1">
-            <p className="text-xs text-muted">
-              <Link to="/products" className="hover:text-ink">المنتجات</Link> / {isNew ? 'جديد' : 'تفاصيل'}
-            </p>
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="truncate text-lg font-bold tracking-tight">{title}</h1>
-              {!isNew ? (
-                <span className={`rounded-md px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${draft.active ? 'bg-ok-soft text-ok ring-emerald-600/20' : 'bg-slate-50 text-muted ring-slate-500/20'}`}>
-                  {draft.active ? 'معروض' : 'مخفي'}
-                </span>
-              ) : null}
-              {dirty ? <span className="whitespace-nowrap text-xs font-medium text-gold">● تغييرات غير محفوظة</span> : null}
-            </div>
+    <form ref={formRef} onSubmit={onSubmit} className="mx-auto flex w-full max-w-6xl flex-col gap-4" noValidate>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div className="min-w-0 flex-1">
+          <p className="text-xs text-muted">
+            <Link to="/products" className="hover:text-ink">المنتجات</Link>
+            <span className="px-1">/</span>
+            {isNew ? 'جديد' : 'تعديل'}
+          </p>
+          <div className="mt-0.5 flex items-center gap-2">
+            <h1 className="truncate text-xl font-semibold tracking-tight">{title}</h1>
+            {dirty ? <span className="shrink-0 text-xs text-muted">غير محفوظ</span> : null}
           </div>
-          <div className="flex w-full items-center gap-2 sm:w-auto">
-            {storeLink ? (
-              <a href={storeLink} target="_blank" rel="noreferrer" className="btn btn-ghost" title="فتح صفحة المنتج في المتجر">
-                <ExternalLink size={15} /> <span className="hidden sm:inline">في المتجر</span>
-              </a>
-            ) : null}
-            {!isNew ? (
-              <ConfirmButton
-                label="حذف المنتج"
-                title={`حذف «${title}»؟`}
-                body="سيُحذف المنتج وكل كمياته. الطلبات السابقة تحتفظ بنسخة من الاسم والسعر."
-                onConfirm={deleteProduct}
-                className="btn btn-ghost !text-clay"
-              >
-                <Trash2 size={15} /> <span className="hidden sm:inline">حذف</span>
-              </ConfirmButton>
-            ) : null}
-            {dirty && !isNew ? (
-              <button type="button" className="btn btn-ghost" onClick={() => setDraft(JSON.parse(baseline) as Draft)}>تراجع</button>
-            ) : null}
-            <button type="submit" className="btn btn-primary min-w-28 flex-1 sm:flex-none" disabled={saving || uploading > 0 || (!dirty && !isNew)}>
-              {saving ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />}
-              {saving ? 'جارٍ الحفظ…' : isNew ? 'إنشاء المنتج' : 'حفظ'}
-            </button>
-          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          {storeLink ? (
+            <a href={storeLink} target="_blank" rel="noreferrer" className="btn btn-ghost btn-icon" title="فتح صفحة المنتج في المتجر" aria-label="فتح صفحة المنتج في المتجر">
+              <ExternalLink size={15} />
+            </a>
+          ) : null}
+          {!isNew ? (
+            <ConfirmButton
+              label="حذف"
+              title={`حذف «${title}»؟`}
+              body="سيُحذف المنتج وكل كمياته. الطلبات السابقة تحتفظ بنسخة من الاسم والسعر."
+              onConfirm={deleteProduct}
+              className="btn btn-ghost !text-clay"
+            >
+              <Trash2 size={15} /> حذف
+            </ConfirmButton>
+          ) : (
+            <Link to="/products" className="btn btn-ghost"><ArrowRight size={15} /> رجوع</Link>
+          )}
+          {dirty && !isNew ? (
+            <button type="button" className="btn btn-ghost" onClick={() => setDraft(JSON.parse(baseline) as Draft)}>تراجع</button>
+          ) : null}
+          <button type="submit" className="btn btn-primary min-w-32" disabled={saving || uploading > 0 || (!dirty && !isNew)}>
+            {saving ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />}
+            {saving ? 'جارٍ الحفظ…' : isNew ? 'إنشاء المنتج' : 'حفظ'}
+          </button>
         </div>
       </div>
 
       {error ? <ErrorNote>{error}</ErrorNote> : null}
 
-      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
-        {/* Main column */}
-        <div className="flex min-w-0 flex-col gap-5">
-          <Card
-            title="المعلومات الأساسية"
-            action={
-              <div className="flex rounded-lg border border-line-strong bg-white p-0.5 text-[12.5px]" role="tablist" aria-label="اللغة">
-                {(['ar', 'en'] as const).map((item) => (
-                  <button key={item} type="button" role="tab" aria-selected={lang === item} onClick={() => setLang(item)} className={`rounded-md px-2.5 py-1 font-medium ${lang === item ? 'bg-slate-900 text-white' : 'text-muted hover:text-ink'}`}>
-                    {item === 'ar' ? 'العربية' : 'English'}
-                  </button>
-                ))}
+      <div className="grid items-start gap-4 min-[960px]:grid-cols-[minmax(0,1fr)_280px]">
+        <div className="flex min-w-0 flex-col gap-4">
+          <Card step={1} title="الصورة والاسم والسعر">
+            <div className="flex flex-col gap-5 sm:flex-row">
+              <div className="sm:w-40 sm:shrink-0">
+                <MainImage value={draft.image} onChange={(url) => set('image', url)} onBusy={trackUpload} />
               </div>
-            }
-          >
-            {lang === 'ar' ? (
-              <div className="grid gap-4">
-                <Labeled label="اسم المنتج" hint="يظهر للعملاء عند اختيار العربية.">
-                  <input className="field" value={draft.nameAr} onChange={(event) => set('nameAr', event.target.value)} placeholder="مثال: فستان كتان ملتف" />
+              <div className="grid min-w-0 flex-1 content-start gap-4">
+                <Labeled label="اسم المنتج" required>
+                  <input className="field" value={draft.nameAr} onChange={(event) => set('nameAr', event.target.value)} placeholder="مثال: فستان كتان" />
                 </Labeled>
-                <Labeled label="الوصف">
-                  <textarea className="field min-h-32" value={draft.descriptionAr} onChange={(event) => set('descriptionAr', event.target.value)} placeholder="الخامة، القصّة، طريقة العناية…" />
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Labeled label="السعر" required>
+                    <div className="relative">
+                      <input
+                        className="field !pl-16 text-right text-[15px] font-semibold tabular"
+                        type="text"
+                        inputMode="decimal"
+                        value={draft.price}
+                        onChange={(event) => set('price', toPrice(event.target.value))}
+                        placeholder="0"
+                        dir="ltr"
+                      />
+                      <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-muted">جنيه</span>
+                    </div>
+                  </Labeled>
+                  <div role="radiogroup" aria-labelledby="category-label">
+                    <span id="category-label" className="mb-1.5 block text-[13px] font-medium text-ink-2">القسم</span>
+                    <div className="grid grid-cols-2 gap-2">
+                      {categories.map((item) => {
+                        const picked = draft.category === item
+                        return (
+                          <button
+                            key={item}
+                            type="button"
+                            role="radio"
+                            aria-checked={picked}
+                            onClick={() => set('category', item)}
+                            className={`flex min-h-10 items-center justify-center gap-1.5 rounded-[10px] border text-[13.5px] font-medium transition ${
+                              picked ? 'border-accent bg-accent-soft text-accent ring-[3px] ring-indigo-500/10' : 'border-line-strong bg-white text-ink-2 hover:border-[#b8bec8]'
+                            }`}
+                          >
+                            {picked ? <Check size={15} strokeWidth={2.5} /> : null}
+                            {categoryLabel(item)}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                </div>
+                <Labeled label="الوصف" hint="اختياري.">
+                  <textarea className="field min-h-20" value={draft.descriptionAr} onChange={(event) => set('descriptionAr', event.target.value)} placeholder="الخامة، القصة، طريقة العناية" />
                 </Labeled>
               </div>
-            ) : (
-              <div className="grid gap-4" dir="ltr">
-                <Labeled label="Product name" required>
-                  <input className="field" value={draft.name} onChange={(event) => set('name', event.target.value)} placeholder="Linen Wrap Dress" />
-                </Labeled>
-                <Labeled label="Description">
-                  <textarea className="field min-h-32" value={draft.description} onChange={(event) => set('description', event.target.value)} />
-                </Labeled>
-              </div>
-            )}
-            {lang === 'ar' && !draft.name.trim() ? (
-              <p className="mt-3 text-xs text-gold">الاسم بالإنجليزية مطلوب أيضًا. افتح تبويب English.</p>
-            ) : null}
+            </div>
           </Card>
 
-          <Card title="الصورة الرئيسية" subtitle="تظهر في قائمة المتجر وصفحة المنتج. JPG أو PNG أو WEBP حتى 5 ميجابايت.">
-            <MainImage value={draft.image} onChange={(url) => set('image', url)} onBusy={trackUpload} />
-          </Card>
-
-          <Card title="المقاسات" subtitle="اكتب المقاس واضغط Enter، أو اختر مجموعة جاهزة.">
+          <Card step={2} title="المقاسات" subtitle="اضغط مجموعة جاهزة، أو اكتب مقاسًا ثم Enter.">
             <SizeChips sizes={draft.sizes} onChange={(sizes) => set('sizes', sizes)} />
           </Card>
 
-          <Card
-            title="الألوان"
-            subtitle="لكل لون صورة اختيارية تظهر عند اختياره في المتجر."
-            action={
-              <button type="button" className="btn btn-ghost !min-h-8 text-[13px]" onClick={() => set('colors', [...draft.colors, emptyColor()])}>
-                <Plus size={15} /> لون
-              </button>
-            }
-          >
-            <ul className="flex flex-col divide-y divide-slate-100">
-              {draft.colors.map((color) => (
-                <li key={color.uid} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
-                  <ColorImage value={color.image} onChange={(url) => updateColor(color.uid, { image: url })} onBusy={trackUpload} />
-                  <label className="relative h-9 w-9 shrink-0 cursor-pointer overflow-hidden rounded-full ring-1 ring-black/10" title="درجة اللون" style={{ background: color.hex }}>
-                    <input type="color" className="absolute inset-0 h-full w-full cursor-pointer opacity-0" value={color.hex} onChange={(event) => updateColor(color.uid, { hex: event.target.value })} aria-label="درجة اللون" />
-                  </label>
-                  <input className="field flex-1" placeholder="اسم اللون، مثل Black" value={color.name} onChange={(event) => updateColor(color.uid, { name: event.target.value })} dir="auto" />
-                  <span className="hidden w-20 text-xs text-subtle tabular sm:block" dir="ltr">{color.hex}</span>
-                  <button
-                    type="button"
-                    className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-muted hover:bg-red-50 hover:text-clay"
-                    onClick={() => set('colors', draft.colors.length === 1 ? [emptyColor()] : draft.colors.filter((item) => item.uid !== color.uid))}
-                    aria-label="حذف اللون"
-                    title="حذف اللون"
-                  >
-                    <Trash2 size={16} />
-                  </button>
-                </li>
-              ))}
-            </ul>
+          <Card step={3} title="الألوان" subtitle="اضغط على اللون لإضافته. يمكنك إضافة صورة لكل لون.">
+            <div className="space-y-3">
+              <div className="flex flex-wrap gap-2">
+                {COLOR_PRESETS.map((preset) => {
+                  const picked = namedColors.some((color) => color.name === preset.name)
+                  return (
+                    <button
+                      key={preset.name}
+                      type="button"
+                      onClick={() => togglePreset(preset)}
+                      aria-pressed={picked}
+                      className={`inline-flex items-center gap-1.5 rounded-full border py-1 ps-1 pe-3 text-[13px] font-medium transition ${picked ? 'border-accent bg-accent-soft text-accent' : 'border-line-strong bg-white text-ink-2 hover:border-accent/60'}`}
+                    >
+                      <span className="grid h-5 w-5 place-items-center rounded-full ring-1 ring-black/15" style={{ background: preset.hex }}>
+                        {picked ? <Check size={12} className={preset.light ? 'text-slate-900' : 'text-white'} /> : null}
+                      </span>
+                      {preset.name}
+                    </button>
+                  )
+                })}
+                <button type="button" className="inline-flex items-center gap-1 rounded-full border border-dashed border-line-strong px-3 py-1 text-[13px] text-muted hover:border-accent hover:text-accent" onClick={() => {
+                  // One empty row at a time; focus it so the name can be typed straight away.
+                  if (!draft.colors.some((color) => !color.name.trim())) set('colors', [...draft.colors, emptyColor()])
+                  setCustomColor(true)
+                  window.setTimeout(() => document.querySelector<HTMLInputElement>('[data-color-name]:placeholder-shown')?.focus(), 0)
+                }}>
+                  <Plus size={14} /> لون آخر
+                </button>
+              </div>
+              {customColor || namedColors.length > 0 ? (
+                <ul className="flex flex-col gap-2">
+                  {draft.colors.map((color) => (
+                    <li key={color.uid} className="flex items-center gap-2 rounded-xl border border-line bg-paper/60 p-2">
+                      <ColorImage value={color.image} onChange={(url) => updateColor(color.uid, { image: url })} onBusy={trackUpload} />
+                      <label className="relative h-9 w-9 shrink-0 cursor-pointer overflow-hidden rounded-full ring-1 ring-black/10" title="درجة اللون" style={{ background: color.hex }}>
+                        <input type="color" className="absolute inset-0 h-full w-full cursor-pointer opacity-0" value={color.hex} onChange={(event) => updateColor(color.uid, { hex: event.target.value })} aria-label="درجة اللون" />
+                      </label>
+                      <input className="field flex-1" data-color-name placeholder="اكتب اسم اللون" value={color.name} onChange={(event) => updateColor(color.uid, { name: event.target.value })} />
+                      <button
+                        type="button"
+                        className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-muted hover:bg-red-50 hover:text-clay"
+                        onClick={() => set('colors', draft.colors.length === 1 ? [emptyColor()] : draft.colors.filter((item) => item.uid !== color.uid))}
+                        aria-label="حذف اللون"
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
           </Card>
 
           <Card
-            title="المخزون"
-            subtitle="الكمية لكل مقاس ولون. تُخصم تلقائيًا عند كل طلب وتعود عند الإلغاء."
-            action={<span className="text-[13px] text-muted tabular">{totalQty} قطعة · {inStockCount}/{optionCount} متوفر</span>}
+            step={4}
+            title="الكميات"
+            subtitle="كم قطعة عندك من كل مقاس ولون."
+            action={<span className="text-[13px] text-muted tabular">{totalQty} قطعة</span>}
           >
             {optionCount === 0 ? (
-              <p className="rounded-xl border border-dashed border-line-strong px-4 py-8 text-center text-[13px] text-muted">
-                أضف مقاسًا ولونًا واحدًا على الأقل لتظهر خانات الكميات.
+              <p className="rounded-xl border border-dashed border-line-strong px-4 py-6 text-center text-[13px] text-muted">
+                اختر المقاسات والألوان أولًا، وستظهر خانات الكميات هنا.
               </p>
             ) : (
               <StockMatrix
@@ -450,68 +513,38 @@ export default function ProductForm() {
               />
             )}
           </Card>
+
+          <button type="submit" className="btn btn-primary min-h-12 w-full text-[15px]" disabled={saving || uploading > 0 || (!dirty && !isNew)}>
+            {saving ? <Loader2 size={17} className="animate-spin" /> : <Check size={17} />}
+            {saving ? 'جارٍ الحفظ…' : isNew ? 'إضافة المنتج' : 'حفظ التغييرات'}
+          </button>
         </div>
 
-        {/* Side column */}
-        <div className="flex flex-col gap-5 lg:sticky lg:top-36">
-          <Card title="الحالة">
-            <div className="flex flex-col gap-4">
-              <ToggleRow title="معروض في المتجر" body="عند الإيقاف يختفي المنتج من المتجر ويبقى هنا." checked={draft.active} onChange={(value) => set('active', value)} />
-              <ToggleRow title="منتج مميز" body="يظهر في قسم المميز والعروض بالصفحة الرئيسية." checked={draft.featured} onChange={(value) => set('featured', value)} icon={<Star size={14} className="text-amber-500" fill="currentColor" />} />
-            </div>
-          </Card>
-
-          <Card title="السعر والتصنيف">
-            <div className="flex flex-col gap-4">
-              <Labeled label="السعر" required>
-                <div className="relative">
-                  <input className="field !pl-16 text-right text-[15px] font-semibold tabular" type="number" min="0" step="0.01" inputMode="decimal" value={draft.price} onChange={(event) => set('price', event.target.value)} placeholder="0" dir="ltr" />
-                  <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-muted">جنيه</span>
-                </div>
-              </Labeled>
-              <Labeled label="القسم">
-                <div className="grid grid-cols-2 gap-1 rounded-lg border border-line-strong bg-white p-1">
-                  {categories.map((item) => (
-                    <button key={item} type="button" onClick={() => set('category', item)} className={`rounded-md py-1.5 text-[13px] font-medium transition ${draft.category === item ? 'bg-accent-soft text-accent' : 'text-muted hover:text-ink'}`}>
-                      {categoryLabel(item)}
-                    </button>
-                  ))}
-                </div>
-              </Labeled>
-              <Labeled label="رابط المنتج" hint="اختياري. حروف إنجليزية صغيرة وشرطات.">
-                <div className="flex overflow-hidden rounded-[10px] border border-line-strong focus-within:border-accent focus-within:ring-[3px] focus-within:ring-indigo-500/15" dir="ltr">
-                  <span className="grid place-items-center bg-slate-50 px-2.5 text-xs text-muted">/products/</span>
-                  <input className="min-h-10 w-full bg-white px-2.5 text-[13px] outline-none" value={draft.slug} onChange={(event) => set('slug', event.target.value)} placeholder="linen-wrap-dress" />
-                  {!draft.slug && draft.name ? (
-                    <button type="button" className="bg-white px-2.5 text-xs font-medium text-accent" onClick={() => set('slug', slugify(draft.name))}>توليد</button>
-                  ) : null}
-                </div>
-              </Labeled>
-            </div>
-          </Card>
-
-          <Card title="معاينة في المتجر">
-            <div className="overflow-hidden rounded-xl border border-line">
-              <div className="relative aspect-[4/5] bg-slate-100">
-                {draft.image ? <img src={draft.image} alt="" className="h-full w-full object-cover" /> : <div className="grid h-full place-items-center text-[13px] text-subtle">لا توجد صورة</div>}
-                {draft.featured ? <span className="absolute start-2 top-2 rounded-md bg-white/90 px-2 py-0.5 text-[11px] font-semibold text-amber-600">مميز</span> : null}
-                {optionCount > 0 && inStockCount === 0 ? <span className="absolute bottom-2 start-2 rounded-md bg-red-600 px-2 py-0.5 text-[11px] font-semibold text-white">نفد المخزون</span> : null}
+        <div className="flex flex-col gap-4 min-[960px]:sticky min-[960px]:top-20">
+          <Card title="المعاينة">
+            <div className="flex gap-3">
+              <div className="relative h-28 w-20 shrink-0 overflow-hidden rounded-lg bg-slate-100">
+                {draft.image ? <img src={draft.image} alt="" className="h-full w-full object-cover" /> : <div className="grid h-full place-items-center px-1 text-center text-[11px] text-subtle">بدون صورة</div>}
               </div>
-              <div className="p-3">
-                <p className="text-[11px] text-muted">{categoryLabel(draft.category)}</p>
-                <p className="truncate font-semibold">{draft.nameAr || draft.name || 'اسم المنتج'}</p>
-                <p className="mt-1 font-bold tabular">{draft.price ? money(draft.price) : '—'}</p>
+              <div className="min-w-0">
+                <p className="text-[11px] text-muted">{categoryLabel(draft.category)}{draft.active ? '' : ' · مخفي'}</p>
+                <p className="truncate font-semibold">{draft.nameAr || 'اسم المنتج'}</p>
+                <p className="mt-1 font-semibold tabular">{draft.price ? money(draft.price) : '—'}</p>
                 {namedColors.length > 0 ? (
-                  <div className="mt-2 flex gap-1">
+                  <div className="mt-2 flex flex-wrap gap-1">
                     {namedColors.map((color) => <span key={color.uid} className="h-3.5 w-3.5 rounded-full ring-1 ring-black/10" style={{ background: color.hex }} title={color.name} />)}
                   </div>
                 ) : null}
               </div>
             </div>
+            <div className="mt-4 flex flex-col gap-4 border-t border-line pt-4">
+              <ToggleRow title="معروض في المتجر" body="إيقافه يخفيه من المتجر." checked={draft.active} onChange={(value) => set('active', value)} />
+              <ToggleRow title="منتج مميز" body="يظهر في الصفحة الرئيسية." checked={draft.featured} onChange={(value) => set('featured', value)} icon={<Star size={14} className="text-amber-500" fill="currentColor" />} />
+            </div>
             {meta ? (
-              <dl className="mt-4 space-y-1.5 text-xs text-muted">
-                <div className="flex justify-between gap-2"><dt>تاريخ الإضافة</dt><dd>{formatDate(meta.created)}</dd></div>
-                <div className="flex justify-between gap-2"><dt>آخر تعديل</dt><dd>{formatDate(meta.updated)}</dd></div>
+              <dl className="mt-3 space-y-1 border-t border-line pt-3 text-xs text-muted">
+                <div className="flex justify-between gap-2"><dt>أُضيف</dt><dd>{formatDate(meta.created)}</dd></div>
+                <div className="flex justify-between gap-2"><dt>عُدّل</dt><dd>{formatDate(meta.updated)}</dd></div>
               </dl>
             ) : null}
           </Card>
@@ -527,12 +560,15 @@ export default function ProductForm() {
   )
 }
 
-function Card({ title, subtitle, action, children }: { title: string; subtitle?: string; action?: ReactNode; children: ReactNode }) {
+function Card({ step, title, subtitle, action, children }: { step?: number; title: string; subtitle?: string; action?: ReactNode; children: ReactNode }) {
   return (
     <section className="panel">
       <header className="flex items-start justify-between gap-3 px-5 pt-4 pb-3">
         <div>
-          <h2 className="text-[15px] font-semibold">{title}</h2>
+          <h2 className="flex items-center gap-2 text-[15px] font-semibold">
+            {step ? <span className="grid h-6 w-6 place-items-center rounded-full bg-accent text-xs font-bold text-white">{step}</span> : null}
+            {title}
+          </h2>
           {subtitle ? <p className="mt-0.5 text-xs leading-5 text-muted">{subtitle}</p> : null}
         </div>
         {action}
@@ -597,8 +633,8 @@ function MainImage({ value, onChange, onBusy }: { value: string; onChange: (url:
   const { busy, error, upload } = useUpload(onChange, onBusy)
 
   return (
-    <div className="space-y-3">
-      <div className="flex flex-col gap-4 sm:flex-row">
+    <div className="space-y-2">
+      <div className="group relative">
         <button
           type="button"
           onClick={() => fileRef.current?.click()}
@@ -613,37 +649,38 @@ function MainImage({ value, onChange, onBusy }: { value: string; onChange: (url:
             void upload(event.dataTransfer.files[0])
           }}
           disabled={busy}
-          className={`relative grid aspect-[4/5] w-40 mx-auto sm:mx-0 shrink-0 place-items-center overflow-hidden rounded-xl border-2 border-dashed transition sm:w-48 ${
-            over ? 'border-accent bg-accent-soft' : value ? 'border-transparent' : 'border-line-strong bg-slate-50 hover:border-accent/50 hover:bg-accent-soft/40'
+          aria-label={value ? 'تغيير الصورة' : 'إضافة صورة'}
+          className={`relative grid aspect-[4/5] w-full place-items-center overflow-hidden rounded-xl border-2 border-dashed transition ${
+            over ? 'border-accent bg-accent-soft' : value ? 'border-transparent bg-slate-100' : 'border-line-strong bg-slate-50 hover:border-accent/50 hover:bg-accent-soft/40'
           }`}
         >
-          {value ? <img src={value} alt="" className="absolute inset-0 h-full w-full object-cover" /> : null}
-          {!value ? (
-            <span className="flex flex-col items-center gap-2 px-4 text-center">
-              <span className="grid h-10 w-10 place-items-center rounded-full bg-white text-accent shadow-sm"><UploadCloud size={19} /></span>
-              <span className="text-[13px] font-medium">اسحب الصورة هنا</span>
-              <span className="text-xs text-muted">أو اضغط للاختيار</span>
+          {value ? <img src={value} alt="" className="absolute inset-0 h-full w-full object-cover" /> : (
+            <span className="flex flex-col items-center gap-2 px-3 text-center">
+              <span className="grid h-11 w-11 place-items-center rounded-full bg-white text-accent shadow-sm"><UploadCloud size={20} /></span>
+              <span className="text-[13px] font-medium">اضغط لإضافة صورة</span>
+              <span className="text-[11px] text-muted">أو اسحبها هنا</span>
             </span>
-          ) : null}
-          {busy ? <span className="absolute inset-0 grid place-items-center bg-white/80 text-[13px] font-medium"><Loader2 size={20} className="animate-spin text-accent" /></span> : null}
+          )}
+          {busy ? <span className="absolute inset-0 grid place-items-center bg-white/80"><Loader2 size={20} className="animate-spin text-accent" /></span> : null}
         </button>
-        <div className="flex flex-1 flex-col justify-center gap-2">
-          <div className="flex flex-wrap gap-2">
-            <button type="button" className="btn btn-ghost" onClick={() => fileRef.current?.click()} disabled={busy}>
-              <ImagePlus size={15} /> {value ? 'تغيير الصورة' : 'رفع صورة'}
+        {value && !busy ? (
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 rounded-b-xl bg-gradient-to-t from-black/60 to-transparent p-2 pt-8">
+            <button type="button" onClick={() => fileRef.current?.click()} className="pointer-events-auto inline-flex h-8 items-center gap-1.5 rounded-full bg-white/95 px-3 text-xs font-medium text-ink shadow-sm hover:bg-white">
+              <ImagePlus size={14} /> تغيير
             </button>
-            <button type="button" className="btn btn-ghost" onClick={() => setShowUrl((current) => !current)}>من رابط</button>
-            {value ? (
-              <button type="button" className="btn btn-ghost !text-clay" onClick={() => onChange('')} disabled={busy}>
-                <X size={15} /> إزالة
-              </button>
-            ) : null}
+            <button type="button" onClick={() => onChange('')} className="pointer-events-auto grid h-8 w-8 place-items-center rounded-full bg-white/95 text-clay shadow-sm hover:bg-white" aria-label="حذف الصورة" title="حذف الصورة">
+              <Trash2 size={14} />
+            </button>
           </div>
-          {showUrl ? <input className="field text-[13px]" dir="ltr" placeholder="https://…" value={value} onChange={(event) => onChange(event.target.value)} /> : null}
-          <p className="text-xs text-muted">أفضل نسبة 4:5 (مثل 1200×1500). الصور تُحفظ في مساحة Supabase الخاصة بالمتجر.</p>
-          {error ? <p className="text-xs text-clay">{error}</p> : null}
-        </div>
+        ) : null}
       </div>
+      {!value ? (
+        <button type="button" className="mx-auto block text-xs text-muted underline-offset-2 hover:text-accent hover:underline" onClick={() => setShowUrl((current) => !current)}>
+          {showUrl ? 'إخفاء الرابط' : 'أو أضف الصورة من رابط'}
+        </button>
+      ) : null}
+      {showUrl && !value ? <input className="field text-[13px]" dir="ltr" placeholder="https://…" value={value} onChange={(event) => onChange(event.target.value)} /> : null}
+      {error ? <p className="text-center text-xs text-clay">{error}</p> : null}
       <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/gif" className="hidden" onChange={(event) => {
         void upload(event.target.files?.[0])
         event.target.value = ''

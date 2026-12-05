@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ArrowRight, CalendarClock, Mail, MapPin, Phone, PhoneForwarded, Trash2, XCircle, Check, Truck, PackageCheck, Loader2, Map as MapIcon, ExternalLink } from 'lucide-react'
-import { ConfirmButton, ErrorNote, Page, Spinner, StatusPill } from '../components/ui'
+import { ConfirmButton, ErrorNote, Page, StatusPill, TableSkeleton } from '../components/ui'
 import { formatDate, money, shortId, statusLabel, translateError, type Order, type OrderItem, type OrderStatus } from '../lib/format'
 import { supabase } from '../lib/supabase'
 
@@ -101,7 +101,7 @@ export default function OrderDetails() {
       }
     >
       {error ? <ErrorNote>{error}</ErrorNote> : null}
-      {loading ? <Spinner /> : null}
+      {loading ? <div className="panel overflow-hidden"><TableSkeleton rows={4} /></div> : null}
       {order ? (
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
           <div className="space-y-4">

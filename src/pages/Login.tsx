@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
-import { ErrorNote, Spinner } from '../components/ui'
+import { ErrorNote, SplashScreen } from '../components/ui'
 import { supabase, supabaseConfigError } from '../lib/supabase'
 
 export default function Login() {
@@ -24,7 +24,7 @@ export default function Login() {
     })
   }, [])
 
-  if (!ready) return <Spinner />
+  if (!ready) return <SplashScreen />
   if (email) return <Navigate to="/" replace />
 
   async function onSubmit(event: FormEvent) {
@@ -46,7 +46,9 @@ export default function Login() {
       ? 'جداول لوحة التحكم غير موجودة بعد في مشروع Supabase الحالي. نفّذ ملف الترحيل من SQL Editor، ثم أنشئ حساب المدير من Authentication.'
       : notice === 'forbidden'
         ? 'هذا الحساب غير مصرح له بإدارة المتجر.'
-        : null)
+        : notice === 'offline'
+          ? 'الاتصال بالخادم بطيء أو مقطوع. تحقق من الإنترنت ثم أعد تحميل الصفحة.'
+          : null)
 
   return (
     <main className="grid min-h-screen lg:grid-cols-2">
