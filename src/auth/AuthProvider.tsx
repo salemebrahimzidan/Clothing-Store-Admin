@@ -3,7 +3,7 @@ import type { Session } from '@supabase/supabase-js'
 import { supabase, supabaseConfigError } from '../lib/supabase'
 import { translateError } from '../lib/format'
 
-type Notice = 'schema' | 'forbidden' | 'profile' | null
+type Notice = 'schema' | 'forbidden' | 'profile' | 'offline' | null
 
 type AuthState = {
   ready: boolean
@@ -20,6 +20,7 @@ const noticeText: Record<Exclude<Notice, null>, string> = {
   schema: 'جداول لوحة التحكم غير موجودة بعد. نفّذ ملف الترحيل في Supabase أولًا.',
   forbidden: 'هذا الحساب غير مصرح له بإدارة المتجر.',
   profile: 'تعذر التحقق من صلاحية الحساب.',
+  offline: 'الاتصال بالخادم بطيء أو مقطوع. تحقق من الإنترنت ثم أعد تحميل الصفحة.',
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -41,13 +42,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return
     }
 
+    // A slow connection must not leave the loading screen up forever: after
+    // 10 s show the sign-in page with a notice, but keep waiting. If the
+    // check finishes later, carry on as normal (the notice goes away).
+    const slow = setTimeout(() => {
+      if (current !== request.current) return
+      setNotice('offline')
+      setReady(true)
+    }, 10_000)
     const { data, error } = await supabase
       .from('profiles')
       .select('role')
       .eq('id', session.user.id)
       .maybeSingle()
+    clearTimeout(slow)
 
     if (current !== request.current) return
+
+    // A network failure is not a reason to sign the admin out: keep the
+    // session and ask for a reload instead.
+    const networkFailure = Boolean(error) && !error?.code && /fetch|network|timeout/i.test(error?.message ?? '')
+    if (networkFailure) {
+      setNotice('offline')
+      setEmail(null)
+      setUserId(null)
+      setReady(true)
+      return
+    }
 
     const schemaMissing = error?.code === 'PGRST205' || Boolean(error?.message?.includes('schema cache'))
     if (error || data?.role !== 'admin') {
@@ -66,7 +87,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!supabase) return
     const { data } = supabase.auth.onAuthStateChange((_event, session) => {
-      void hydrate(session)
+      // Supabase holds its session lock while this callback runs; querying
+      // here directly makes the query wait on that lock and stalls loading.
+      setTimeout(() => void hydrate(session), 0)
     })
     return () => data.subscription.unsubscribe()
   }, [])

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Search, Users } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
-import { Empty, ErrorNote, Page, Pill, Spinner } from '../components/ui'
+import { Empty, ErrorNote, Page, Pill, TableSkeleton } from '../components/ui'
 import { formatDate, roleLabel, searchTerm, translateError, type Profile } from '../lib/format'
 import { useDebouncedParam } from '../lib/search'
 import { supabase } from '../lib/supabase'
@@ -56,14 +56,14 @@ export default function Access() {
         </Link>
       </div>
       <div className="flex items-center justify-between text-sm text-muted">
-        <p>{loading ? 'جارٍ التحميل…' : `${visible.length} حساب مدير`}</p>
+        <p>{loading ? 'جارٍ الجلب' : `${visible.length} حساب مدير`}</p>
         {filtered ? (
           <button type="button" className="text-olive" onClick={() => setParams({}, { replace: true })}>مسح التصفية</button>
         ) : null}
       </div>
       {error ? <ErrorNote>{error}</ErrorNote> : null}
       <div className="panel overflow-x-auto">
-        {loading ? <Spinner /> : visible.length === 0 ? <Empty>لا توجد ملفات مطابقة.</Empty> : (
+        {loading ? <TableSkeleton rows={5} /> : visible.length === 0 ? <Empty>لا توجد ملفات مطابقة.</Empty> : (
           <table className="grid-table min-w-[640px]">
             <thead>
               <tr>

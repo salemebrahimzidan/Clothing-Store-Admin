@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Search, ArrowUpDown, Plus, X } from 'lucide-react'
-import { Empty, ErrorNote, Field, Page, Pagination, Spinner, Dropdown } from '../components/ui'
+import { Empty, ErrorNote, Field, Page, Pagination, TableSkeleton, Dropdown } from '../components/ui'
 import { asColors, categoryLabel, relatedProduct, searchTerm, translateError, type Product, type StockRow } from '../lib/format'
 import { useDebouncedParam, writeParams } from '../lib/search'
 import { supabase } from '../lib/supabase'
@@ -149,22 +149,39 @@ export default function Inventory() {
       {addOpen ? (
       <form onSubmit={addStock} className="panel grid gap-3 p-4 md:grid-cols-5" style={{ animation: 'fade-in 0.15s both' }}>
         <Field label="المنتج">
-          <select className="field" value={productId} onChange={(event) => { setProductId(event.target.value); setSize(''); setColorName('') }}>
-            {products.length === 0 ? <option value="">لا توجد منتجات</option> : null}
-            {products.map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}
-          </select>
+          <Dropdown
+            variant="field"
+            label="المنتج"
+            placeholder="اختر المنتج"
+            emptyText="لا توجد منتجات بعد"
+            value={productId}
+            onChange={(next) => { setProductId(next); setSize(''); setColorName('') }}
+            options={products.map((product) => ({ value: product.id, label: product.name, hint: categoryLabel(product.category) }))}
+          />
         </Field>
         <Field label="المقاس">
-          <select className="field" value={size} onChange={(event) => setSize(event.target.value)}>
-            <option value="">اختر</option>
-            {(selected?.sizes ?? []).map((item) => <option key={item} value={item}>{item}</option>)}
-          </select>
+          <Dropdown
+            variant="field"
+            label="المقاس"
+            placeholder="اختر المقاس"
+            emptyText="لا توجد مقاسات لهذا المنتج"
+            disabled={!selected}
+            value={size}
+            onChange={setSize}
+            options={(selected?.sizes ?? []).map((item) => ({ value: item, label: item }))}
+          />
         </Field>
         <Field label="اللون">
-          <select className="field" value={colorName} onChange={(event) => setColorName(event.target.value)}>
-            <option value="">اختر</option>
-            {(selected?.colors ?? []).map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}
-          </select>
+          <Dropdown
+            variant="field"
+            label="اللون"
+            placeholder="اختر اللون"
+            emptyText="لا توجد ألوان لهذا المنتج"
+            disabled={!selected}
+            value={colorName}
+            onChange={setColorName}
+            options={(selected?.colors ?? []).map((item) => ({ value: item.name, label: item.name, swatch: item.hex || undefined }))}
+          />
         </Field>
         <Field label="الكمية">
           <input className="field" type="text" inputMode="numeric" dir="ltr" maxLength={6} value={quantity} onChange={(event) => setQuantity(wholeNumber(event.target.value))} />
@@ -206,12 +223,12 @@ export default function Inventory() {
             />
             5 أو أقل فقط
           </label>
-          <span className="ms-auto text-xs text-muted">{loading ? 'جارٍ التحميل…' : `${visible.length} صف`}</span>
+          <span className="ms-auto text-xs text-muted">{loading ? 'جارٍ الجلب' : `${visible.length} صف`}</span>
           {filtered ? (
             <button type="button" className="text-xs font-medium text-accent hover:underline" onClick={() => setParams({}, { replace: true })}>مسح التصفية</button>
           ) : null}
           </div>
-        {loading ? <Spinner /> : visible.length === 0 ? <Empty>لا توجد كميات مطابقة.</Empty> : (
+        {loading ? <TableSkeleton /> : visible.length === 0 ? <Empty>لا توجد كميات مطابقة.</Empty> : (
           <>
           <div ref={listRef} className="overflow-x-auto">
           <table className="grid-table min-w-[760px]">

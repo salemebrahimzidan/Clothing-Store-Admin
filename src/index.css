@@ -243,3 +243,20 @@ main a.font-medium:hover {
     transform: translateY(-4px);
   }
 }
+
+.skeleton {
+  display: block;
+  border-radius: 8px;
+  background: linear-gradient(100deg, #eef1f4 20%, #f8fafc 40%, #eef1f4 60%);
+  background-size: 200% 100%;
+  animation: skeleton-shine 1.15s ease-in-out infinite;
+}
+
+@keyframes skeleton-shine {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}

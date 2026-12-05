@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Search, ArrowUpDown, Ban, BadgeCheck, MapPin, Phone, Settings2, X } from 'lucide-react'
 import CustomerPanel, { type ManagedCustomer } from '../components/CustomerPanel'
-import { Empty, ErrorNote, Page, Pagination, Spinner, Dropdown } from '../components/ui'
+import { Empty, ErrorNote, Page, Pagination, TableSkeleton, Dropdown } from '../components/ui'
 import { money, searchTerm, translateError, type Order } from '../lib/format'
 import { useDebouncedParam, writeParams } from '../lib/search'
 import { supabase } from '../lib/supabase'
@@ -206,7 +206,7 @@ export default function Customers() {
             </button>
           ) : null}
         </div>
-        {loading ? <Spinner /> : visible.length === 0 ? <Empty>لا يوجد عملاء مطابقون.</Empty> : (
+        {loading ? <TableSkeleton /> : visible.length === 0 ? <Empty>لا يوجد عملاء مطابقون.</Empty> : (
           <>
           <div ref={listRef} className="overflow-x-auto">
           <table className="grid-table [&_td]:px-3 [&_th]:px-3">
