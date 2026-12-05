@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Search, ArrowUpDown, Filter } from 'lucide-react'
-import { Empty, ErrorNote, Page, StatusPill, TableSkeleton, Dropdown } from '../components/ui'
-import { formatDate, money, orderStatuses, searchTerm, shortId, statusLabel, translateError, type Order, type OrderStatus } from '../lib/format'
+import { Empty, ErrorNote, OrderCode, Page, StatusPill, TableSkeleton, Dropdown } from '../components/ui'
+import { formatDate, money, orderNo, orderStatuses, searchTerm, shortId, statusLabel, translateError, type Order, type OrderStatus } from '../lib/format'
 import { useDebouncedParam, writeParams } from '../lib/search'
 import { supabase } from '../lib/supabase'
 
@@ -23,6 +23,7 @@ export default function Orders() {
   const status = asStatus(params.get('status'))
   const sort = asSort(params.get('sort'))
   const [rows, setRows] = useState<Order[]>([])
+  const [numbers, setNumbers] = useState<Map<string, number>>(new Map())
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const filtered = params.size > 0
@@ -46,9 +47,13 @@ export default function Orders() {
         : sort === 'total'
           ? request.order('total', { ascending: false })
           : request.order('created_at', { ascending: false })
-      const { data, error: loadError } = await request.limit(200)
+      const [{ data, error: loadError }, index] = await Promise.all([
+        request.limit(200),
+        client.from('orders').select('id').order('created_at', { ascending: true }).order('id', { ascending: true }),
+      ])
       if (loadError) throw new Error(translateError(loadError))
       if (ignore) return
+      setNumbers(new Map((index.data ?? []).map((row, position) => [row.id, position + 1])))
       setRows((data ?? []).map((order) => ({ ...order, total: Number(order.total) })) as Order[])
       setError(null)
     }
@@ -118,7 +123,9 @@ export default function Orders() {
             <tbody>
               {rows.map((order) => (
                 <tr key={order.id} className="cursor-pointer" onClick={() => navigate(`/orders/${order.id}`)}>
-                  <td className="font-medium">{shortId(order.id)}</td>
+                  <td>
+                    <OrderCode code={numbers.has(order.id) ? orderNo(numbers.get(order.id) ?? 1) : shortId(order.id)} />
+                  </td>
                   <td>
                     <p>{order.customer_name}</p>
                     <p className="text-xs text-muted" dir="ltr">{order.phone || order.email || '—'}</p>

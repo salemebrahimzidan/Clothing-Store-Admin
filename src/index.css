@@ -260,3 +260,33 @@ main a.font-medium:hover {
     background-position: -100% 0;
   }
 }
+
+@media print {
+  body > *:not(#invoice-root) {
+    display: none !important;
+  }
+
+  #invoice-root {
+    position: static !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+
+  #invoice-root .invoice-toolbar {
+    display: none !important;
+  }
+
+  #invoice-root .invoice-sheet {
+    width: auto !important;
+    max-width: none !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+}

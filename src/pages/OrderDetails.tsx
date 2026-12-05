@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowRight, CalendarClock, Mail, MapPin, Phone, PhoneForwarded, Trash2, XCircle, Check, Truck, PackageCheck, Loader2, Map as MapIcon, ExternalLink } from 'lucide-react'
+import { ArrowRight, CalendarClock, MapPin, Phone, PhoneForwarded, Trash2, XCircle, Check, Truck, PackageCheck, Loader2, Map as MapIcon, ExternalLink, Building2, StickyNote, Printer, User } from 'lucide-react'
+import { InvoicePreview } from '../components/InvoicePreview'
 import { ConfirmButton, ErrorNote, Page, StatusPill, TableSkeleton } from '../components/ui'
 import { formatDate, money, shortId, statusLabel, translateError, type Order, type OrderItem, type OrderStatus } from '../lib/format'
 import { supabase } from '../lib/supabase'
@@ -14,6 +15,8 @@ export default function OrderDetails() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState<string | null>(null)
+  const [paperNo, setPaperNo] = useState<string | null>(null)
+  const [openingPaper, setOpeningPaper] = useState(false)
 
   useEffect(() => {
     if (!id || !supabase) return
@@ -60,6 +63,14 @@ export default function OrderDetails() {
     setSaved(`تم تحديث الحالة إلى «${statusLabel(status)}».`)
   }
 
+  async function openPaper() {
+    if (!order || openingPaper) return
+    setOpeningPaper(true)
+    const number = (await invoiceNumber(order)) || shortId(order.id)
+    setOpeningPaper(false)
+    setPaperNo(number)
+  }
+
   async function deleteOrder() {
     if (!supabase || !order) return
     setError(null)
@@ -76,15 +87,27 @@ export default function OrderDetails() {
   const nextStep = order ? NEXT_STEP[order.status] : undefined
   const canCancel = order ? ['pending', 'confirmed', 'shipped'].includes(order.status) : false
   const itemCount = items.reduce((sum, item) => sum + item.quantity, 0)
-  const { secondPhone, pin, rest: extraNotes } = splitNotes(order?.notes ?? null)
+  const notes = splitNotes(order?.notes ?? null)
+  const { secondPhone, rest: extraNotes } = notes
+  // The location columns win when they exist; older orders keep it in the notes.
+  const pin =
+    order?.latitude != null && order?.longitude != null ? { lat: Number(order.latitude), lng: Number(order.longitude) } : notes.pin
+  const district = order?.district || notes.district
+  const building = order?.building || notes.building
+  const addressDetails = order?.address_details || notes.details
 
   return (
     <Page
-      title={order ? `طلب ${shortId(order.id)}` : 'تفاصيل الطلب'}
+      title={order ? `طلب #${shortId(order.id)}` : 'تفاصيل الطلب'}
       description="بيانات العميل والقطع وحالة التنفيذ."
-      crumbs={[{ label: 'الطلبات', to: '/orders' }, { label: order ? shortId(order.id) : '…' }]}
+      crumbs={[{ label: 'الطلبات', to: '/orders' }, { label: order ? `#${shortId(order.id)}` : '…' }]}
       action={
         <div className="flex items-center gap-2">
+          {order ? (
+            <button type="button" className="btn btn-primary" disabled={openingPaper} onClick={() => void openPaper()}>
+              <Printer size={15} /> طباعة
+            </button>
+          ) : null}
           {order ? (
             <ConfirmButton
               label="حذف الطلب"
@@ -160,6 +183,12 @@ export default function OrderDetails() {
                   ))}
                 </ul>
               )}
+              {order.shipping_fee != null ? (
+                <div className="flex items-center justify-between border-t border-line px-5 py-3 text-sm">
+                  <span className="text-muted">مصاريف الشحن</span>
+                  <span className="font-medium tabular">{money(Number(order.shipping_fee))}</span>
+                </div>
+              ) : null}
               <footer className="flex items-center justify-between border-t border-line bg-slate-50/60 px-5 py-4">
                 <span className="font-semibold">الإجمالي</span>
                 <span className="text-lg font-bold tabular">{money(order.total)}</span>
@@ -217,22 +246,16 @@ export default function OrderDetails() {
             </section>
 
             <section className="panel p-5">
-              <div className="mb-4 flex items-center gap-3">
-                <span className="grid h-10 w-10 place-items-center rounded-full bg-accent-soft font-semibold text-accent">
-                  {order.customer_name.trim().slice(0, 1).toUpperCase()}
-                </span>
-                <div className="min-w-0">
-                  <h2 className="truncate font-semibold">{order.customer_name}</h2>
-                  <p className="text-xs text-muted">{order.user_id ? 'عميل بحساب' : 'طلب كزائر'}</p>
-                </div>
-              </div>
               <dl className="space-y-3 text-sm">
+                <Info icon={<User size={15} />} label="الاسم" value={order.customer_name} />
                 <Info icon={<Phone size={15} />} label="الهاتف" value={order.phone ? <a href={`tel:${order.phone}`} dir="ltr" className="font-medium hover:text-accent">{order.phone}</a> : '—'} />
                 {secondPhone ? (
                   <Info icon={<PhoneForwarded size={15} />} label="رقم آخر" value={<a href={`tel:${secondPhone}`} dir="ltr" className="font-medium hover:text-accent">{secondPhone}</a>} />
                 ) : null}
-                <Info icon={<Mail size={15} />} label="البريد" value={order.email ? <span dir="ltr" className="break-all">{order.email}</span> : '—'} />
                 <Info icon={<MapPin size={15} />} label="العنوان" value={`${order.address}، ${order.city}${order.postal_code ? `، ${order.postal_code}` : ''}`} />
+                {district ? <Info icon={<MapPin size={15} />} label="الحي / المنطقة" value={district} /> : null}
+                {building ? <Info icon={<Building2 size={15} />} label="رقم المبنى" value={building} /> : null}
+                {addressDetails ? <Info icon={<StickyNote size={15} />} label="تفاصيل العنوان" value={addressDetails} /> : null}
                 {pin ? (
                   <div className="overflow-hidden rounded-xl border border-line">
                     <iframe
@@ -242,12 +265,12 @@ export default function OrderDetails() {
                       src={`https://www.openstreetmap.org/export/embed.html?bbox=${pin.lng - 0.004},${pin.lat - 0.003},${pin.lng + 0.004},${pin.lat + 0.003}&layer=mapnik&marker=${pin.lat},${pin.lng}`}
                     />
                     <a
-                      href={`https://www.google.com/maps?q=${pin.lat},${pin.lng}`}
+                      href={mapsLink(pin)}
                       target="_blank"
                       rel="noreferrer"
                       className="flex items-center justify-center gap-1.5 border-t border-line py-2 text-sm font-medium text-accent hover:bg-accent-soft"
                     >
-                      <MapIcon size={15} /> فتح الموقع على الخريطة <ExternalLink size={13} />
+                      <MapIcon size={15} /> فتح الخريطة <ExternalLink size={13} />
                     </a>
                   </div>
                 ) : null}
@@ -256,6 +279,19 @@ export default function OrderDetails() {
             </section>
           </aside>
         </div>
+      ) : null}
+      {order && paperNo ? (
+        <InvoicePreview
+          order={order}
+          items={items}
+          invoiceNo={paperNo}
+          district={district}
+          building={building}
+          addressDetails={addressDetails}
+          secondPhone={secondPhone}
+          notes={extraNotes}
+          onClose={() => setPaperNo(null)}
+        />
       ) : null}
     </Page>
   )
@@ -281,19 +317,50 @@ function Info({ icon, label, value }: { icon: ReactNode; label: string; value: R
 
 // The storefront puts a second contact number on the first line of the notes.
 const SECOND_PHONE = /^(?:رقم تواصل آخر|Second contact number):\s*(.+)$/m
-// Only a plain coordinates link is trusted, never an arbitrary URL from the notes.
-const MAP_PIN = /^(?:الموقع على الخريطة|Map location):\s*https:\/\/www\.google\.com\/maps\?q=(-?\d{1,2}(?:\.\d+)?),(-?\d{1,3}(?:\.\d+)?)\s*$/m
+// Only a plain Google Maps coordinates link is trusted, never an arbitrary URL
+// from the notes. Both the old (?q=) and the current (search/?api=1&query=) forms.
+const MAP_PIN =
+  /^(?:الموقع على الخريطة|Map location):\s*https:\/\/www\.google\.com\/maps(?:\?q=|\/search\/\?api=1&query=)(-?\d{1,2}(?:\.\d+)?),(-?\d{1,3}(?:\.\d+)?)\s*$/m
+const DISTRICT = /^(?:الحي|District):\s*(.+)$/m
+const BUILDING = /^(?:رقم المبنى|Building number):\s*(.+)$/m
+const DETAILS = /^(?:تفاصيل العنوان|Address details):\s*(.+)$/m
+
+// Google's official map link: opens the Google Maps app on phones, the site elsewhere.
+function mapsLink(pin: { lat: number; lng: number }) {
+  return `https://www.google.com/maps/search/?api=1&query=${pin.lat},${pin.lng}`
+}
+
+// A short, readable invoice number: the order's place in the order history
+// (1st order = 0001). Orders have no number column of their own yet.
+async function invoiceNumber(order: Order) {
+  if (!supabase) return null
+  const { count, error } = await supabase
+    .from('orders')
+    .select('id', { count: 'exact', head: true })
+    .lt('created_at', order.created_at)
+  if (error || count == null) return null
+  return String(count + 1).padStart(4, '0')
+}
 
 function splitNotes(notes: string | null) {
-  if (!notes) return { secondPhone: null, pin: null, rest: '' }
-  const phone = notes.match(SECOND_PHONE)
-  const map = notes.match(MAP_PIN)
+  if (!notes) return { secondPhone: null, pin: null, district: null, building: null, details: null, rest: '' }
   let rest = notes
-  if (phone) rest = rest.replace(phone[0], '')
-  if (map) rest = rest.replace(map[0], '')
+  const take = (pattern: RegExp) => {
+    const match = rest.match(pattern)
+    if (match) rest = rest.replace(match[0], '')
+    return match
+  }
+  const phone = take(SECOND_PHONE)
+  const map = take(MAP_PIN)
+  const district = take(DISTRICT)
+  const building = take(BUILDING)
+  const details = take(DETAILS)
   return {
     secondPhone: phone ? phone[1].trim() : null,
     pin: map ? { lat: Number(map[1]), lng: Number(map[2]) } : null,
-    rest: rest.trim(),
+    district: district ? district[1].trim() : null,
+    building: building ? building[1].trim() : null,
+    details: details ? details[1].trim() : null,
+    rest: rest.replace(/\n{2,}/g, '\n').trim(),
   }
 }
